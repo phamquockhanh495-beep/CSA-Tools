@@ -29,11 +29,37 @@ Public Const CSA_TYPE_SINGLE_FLIGHT As String = "Single Flight"
 Public CSA_RenderLayer As String
 
 Public Type CSAStairInput
+    ' General identity & elevations (100% configured on UI; zero Excel dependency)
     StairName As String
     StairType As String
-    FloorHeight As Double
+    SectionMark As String
     BottomElevation As Double
     TopElevation As Double
+    FloorHeight As Double
+    ScaleText As String
+    DimStyleName As String
+    StartDirection As String
+    InsertX As Double
+    InsertY As Double
+
+    ' Section Concrete & Support Beam Geometry (generates exact 24-pt Lisp v5.6 polygon)
+    LowerLandingLen As Double     ' L1 (horizontal lower landing span, mm)
+    FlightRunLen As Double        ' L2 (horizontal inclined flight run, mm)
+    UpperLandingLen As Double     ' L3 (horizontal upper landing span, mm)
+    LowerSteps As Long            ' Neck riser count at lower joint (0 = flush)
+    FlightSteps As Long           ' Inclined flight step count (> 0)
+    InclinedSlab As Double        ' Perpendicular inclined waist thickness (mm)
+    LowerSlab As Double           ' Lower landing slab thickness (mm)
+    UpperSlab As Double           ' Upper landing slab thickness (mm)
+    LowOuterBeamW As Double       ' Lower outer beam width (0 = no outer beam)
+    LowBeamClearSpan As Double    ' Clear distance from lower outer beam to inner beam
+    LowInnerBeamW As Double       ' Lower inner support beam width (0 = no support beam)
+    LowBeamDownstand As Double    ' Lower beam drop below lower slab soffit (mm)
+    UpInnerBeamW As Double        ' Upper inner support beam width (0 = no support beam)
+    UpOuterBeamW As Double        ' Upper outer beam width (0 = no outer beam)
+    UpBeamDownstand As Double     ' Upper beam drop below upper slab soffit (mm)
+
+    ' Plan View parameters (kept in sync with general & section geometry)
     Width As Double
     Riser As Double
     Tread As Double
@@ -42,21 +68,14 @@ Public Type CSAStairInput
     WellGap As Double
     SupportWidth As Double
     Slab As Double
-    ScaleText As String
-    DimStyleName As String
-    SectionMark As String
-    StartDirection As String
-    InsertX As Double
-    InsertY As Double
     Flight1Risers As Long
     Flight2Risers As Long
     Flight3Risers As Long
+
+    ' Master switches & Lisp v5.6 Section presentation options
     DrawDimensions As Boolean
     PreviewRebar As Boolean
     CreateLayers As Boolean
-    OpenExcel As Boolean
-    ExcelPath As String
-    ' Lisp v5.6 Section presentation & detailing options
     TitleHeightMm As Double
     DimSpacingMm As Double
     DotBlankSizeMm As Double
@@ -67,41 +86,25 @@ Public Type CSAStairInput
     DrawSectionSymbol As Boolean
     DrawStepCounts As Boolean
     SupportSummary As String
-    ' Lisp v5.6 Rebar detailing parameters (BJ28:BJ41)
+
+    ' Rebar detailing parameters (100% configured on UI)
     CoverMm As Double
     FlightWidthMm As Double
     LandingWidthMm As Double
-    LowerLandingBar As String     ' BJ32
-    UpperLandingBar As String     ' BJ33
-    FlightBotBar As String        ' BJ34
-    FlightTopBar As String        ' BJ35
-    DistBar As String             ' BJ36
-    RebarLayers As Long           ' BJ37 (1 or 2)
-    AnchorFactor As Double        ' BJ38
-    StartBarMark As Long          ' BJ39
-    MemberCount As Long           ' BJ40
+    LowerLandingBar As String
+    UpperLandingBar As String
+    FlightBotBar As String
+    FlightTopBar As String
+    DistBar As String
+    RebarLayers As Long           ' 1 or 2
+    AnchorFactor As Double        ' x d (e.g. 30 for 30d)
+    StartBarMark As Long
+    MemberCount As Long
     BarSymbol As String           ' "%%C" or "T"
-    BeamDownstand As Double
-    ' Excel 24-point contract payload (Cau Thang Tools BY2:CA25 + 8 metadata + 7 options)
-    HasExcelCoords As Boolean
-    ExcelPointCount As Long
-    ExcelRawX(0 To 23) As Double
-    ExcelRawY(0 To 23) As Double
-    ExcelH19 As Double
-    ExcelZ19 As Double
-    ExcelBA19 As Double
-    ExcelD31 As Double
-    ExcelD33 As Double
-    ExcelBU21 As Double
-    ExcelBU22 As Double
-    ExcelAO27 As Double
-    ExcelLowerSteps As Long       ' U28
-    ExcelFlightSteps As Long      ' AI23
-    ExcelRiserInput As Double     ' AV21
-    HasUpperLandingBars As Boolean ' Z23
-    HasLowerLandingBars As Boolean ' Z24
-    HasUpperLandingDots As Boolean ' Z25
-    HasLowerLandingDots As Boolean ' Z26
+    HasUpperLandingBars As Boolean
+    HasLowerLandingBars As Boolean
+    HasUpperLandingDots As Boolean
+    HasLowerLandingDots As Boolean
 End Type
 
 Public Type CSAFlight
@@ -128,33 +131,54 @@ End Sub
 
 Public Function CSA_DefaultInput() As CSAStairInput
     Dim v As CSAStairInput
-    v.StairName = "ST-01"
+    v.StairName = "THANG T1-T2"
     v.StairType = CSA_TYPE_TWO_FLIGHT
-    v.BottomElevation = 0#
-    v.TopElevation = 3.6
-    v.FloorHeight = 3600#
-    v.Width = 1200#
-    v.Riser = 150#
-    v.Tread = 300#
-    v.Landing = 1500#
-    v.UpperLanding = 1500#
-    v.WellGap = 200#
-    v.SupportWidth = 200#
-    v.Slab = 200#
-    v.ScaleText = "1:50"
-    v.DimStyleName = "GB 25"
     v.SectionMark = "1-1"
+    v.BottomElevation = 0.05
+    v.TopElevation = 2.25
+    v.FloorHeight = 2200#
+    v.ScaleText = "1:25"
+    v.DimStyleName = "GB 25"
     v.StartDirection = "UP"
     v.InsertX = 0#
     v.InsertY = 0#
-    v.Flight1Risers = 12
-    v.Flight2Risers = 12
+
+    ' Concrete & beams defaults: valid 24-pt v5.6 section passing 30d preflight immediately
+    v.LowerLandingLen = 2000#
+    v.FlightRunLen = 3000#
+    v.UpperLandingLen = 1500#
+    v.LowerSteps = 2
+    v.FlightSteps = 12
+    v.InclinedSlab = 120#
+    v.LowerSlab = 120#
+    v.UpperSlab = 120#
+    v.LowOuterBeamW = 200#
+    v.LowBeamClearSpan = 1700#
+    v.LowInnerBeamW = 250#
+    v.LowBeamDownstand = 500#
+    v.UpInnerBeamW = 200#
+    v.UpOuterBeamW = 200#
+    v.UpBeamDownstand = 500#
+
+    ' Plan view defaults synced with FloorHeight = 2200 (14 risers = 7 + 7)
+    v.FlightWidthMm = 1260#
+    v.LandingWidthMm = 2200#
+    v.Width = v.FlightWidthMm
+    v.Riser = v.FloorHeight / CDbl(v.LowerSteps + v.FlightSteps)
+    v.Tread = v.FlightRunLen / CDbl(v.FlightSteps)
+    v.Landing = v.UpperLandingLen
+    v.UpperLanding = v.UpperLandingLen
+    v.WellGap = 200#
+    v.SupportWidth = v.LowOuterBeamW
+    v.Slab = v.InclinedSlab
+    v.Flight1Risers = 7
+    v.Flight2Risers = 7
     v.Flight3Risers = 0
+
+    ' Display & section options
     v.DrawDimensions = True
     v.PreviewRebar = True
     v.CreateLayers = True
-    v.OpenExcel = False
-    v.ExcelPath = ""
     v.TitleHeightMm = 200#
     v.DimSpacingMm = 400#
     v.DotBlankSizeMm = 60#
@@ -164,26 +188,20 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.DrawElevations = True
     v.DrawSectionSymbol = True
     v.DrawStepCounts = True
-    v.SupportSummary = "Parametric"
-    v.CoverMm = 25#
-    v.FlightWidthMm = 1200#
-    v.LandingWidthMm = 2200#
+    v.SupportSummary = "Beam supports: Lower + Upper"
+
+    ' Rebar detailing defaults
+    v.CoverMm = 15#
     v.LowerLandingBar = "12a150"
     v.UpperLandingBar = "12a150"
     v.FlightBotBar = "12a150"
     v.FlightTopBar = "12a150"
-    v.DistBar = "10a200"
+    v.DistBar = "12a100"
     v.RebarLayers = 2
     v.AnchorFactor = 30#
     v.StartBarMark = 1
     v.MemberCount = 1
     v.BarSymbol = "%%C"
-    v.BeamDownstand = 250#
-    v.HasExcelCoords = False
-    v.ExcelPointCount = 0
-    v.ExcelLowerSteps = 0
-    v.ExcelFlightSteps = 12
-    v.ExcelRiserInput = 150#
     v.HasUpperLandingBars = True
     v.HasLowerLandingBars = True
     v.HasUpperLandingDots = True

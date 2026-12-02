@@ -110,20 +110,31 @@ class VbaApiCompatibilityTests(unittest.TestCase):
         self.assertIn('Attribute VB_Name = "clsCSAStairFormController"', ctrl)
         self.assertIn('Attribute VB_Name = "clsCSAStairFieldWatcher"', watcher)
         self.assertIn('clsCSAStairFormController', form_code)
-        # Mockup + manual plan/rebar controls present; no manual X/Y boxes (direct pick on draw)
-        for name in ('txtStairName', 'cboStairType', 'txtWidth', 'txtBottomElev', 'txtTopElev',
-                     'txtRiser', 'txtTread', 'txtSlab', 'cboScale',
-                     'txtFlight1', 'txtFlight2', 'txtFlight3', 'txtLanding', 'txtUpperLanding',
-                     'txtWellGap', 'txtSupportWidth', 'cboDirection', 'txtSectionMark',
-                     'cboDimStyle', 'txtCover', 'txtMainBar', 'txtDistBar', 'txtAnchorFactor',
-                     'cboBarSymbol', 'PickInsertionPoint',
+        # Complete 4-tab UI controls (General, Beams, Rebar, Display & Plan); zero Excel UI & zero X/Y boxes
+        for name in ('txtStairName', 'txtSectionMark', 'cboStairType', 'txtBottomElev', 'txtTopElev',
+                     'txtLowerLandingLen', 'txtFlightRunLen', 'txtUpperLandingLen',
+                     'txtLowerSteps', 'txtFlightSteps', 'txtFlightWidth', 'txtLandingWidth',
+                     'cboDimStyle', 'cboScale',
+                     'txtInclinedSlab', 'txtLowerSlab', 'txtUpperSlab',
+                     'txtLowOuterBeamW', 'txtLowInnerBeamW', 'txtLowBeamClearSpan', 'txtLowBeamDownstand',
+                     'txtUpInnerBeamW', 'txtUpOuterBeamW', 'txtUpBeamDownstand', 'lblSupportSummary',
+                     'txtCover', 'txtFlightBotBar', 'txtFlightTopBar',
+                     'txtLowerLandingBar', 'txtUpperLandingBar', 'txtDistBar',
+                     'cboRebarLayers', 'txtAnchorFactor', 'txtStartBarMark', 'txtMemberCount',
+                     'cboBarSymbol', 'chkUpperLandBars', 'chkLowerLandBars',
+                     'chkUpperLandDots', 'chkLowerLandDots',
+                     'txtTitleHeight', 'txtDimSpacing', 'txtDotBlankSize', 'txtTickSize',
+                     'chkOverallWidth', 'chkConcreteDetails', 'chkElevations',
+                     'chkSectionSymbol', 'chkStepCounts',
+                     'txtFlight1', 'txtFlight2', 'txtFlight3', 'txtTread', 'txtLanding',
+                     'txtWellGap', 'cboDirection', 'PickInsertionPoint',
                      'imgSectionPreview', 'imgPlanPreview', 'lblSummary',
-                     'chkDimensions', 'chkRebar', 'chkCreateLayers', 'chkOpenExcel',
-                     'cmdLoadExcel', 'cmdPreview', 'cmdDrawSection', 'cmdDrawPlan',
+                     'chkDimensions', 'chkRebar', 'chkCreateLayers',
+                     'cmdResetDefaults', 'cmdPreview', 'cmdDrawSection', 'cmdDrawPlan',
                      'cmdClear', 'cmdCancel'):
             self.assertIn(name, ctrl)
-        self.assertNotIn('cmdPickPoint', ctrl)
-        self.assertIn('CSA_PickExcelFile', ctrl)
+        for removed in ('cmdPickPoint', 'cmdLoadExcel', 'chkOpenExcel', 'CSA_LoadInputFromExcel', 'CSA_PickExcelFile'):
+            self.assertNotIn(removed, ctrl)
         self.assertIn('CSA_RenderSectionBitmap', ctrl)
         self.assertIn('CSA_RenderPlanBitmap', ctrl)
 
@@ -176,7 +187,7 @@ class VbaApiCompatibilityTests(unittest.TestCase):
         en_keys = set(re.findall(r'Case "([A-Z0-9_]+)":', en_block))
         vi_keys = set(re.findall(r'Case "([A-Z0-9_]+)":', vi_block))
         self.assertEqual(en_keys, vi_keys)
-        self.assertGreaterEqual(len(en_keys), 45)
+        self.assertGreaterEqual(len(en_keys), 60)
         ctrl_src = (UI / 'clsCSAStairFormController.cls').read_text()
         self.assertIn('cboLanguage', ctrl_src)
         self.assertIn('ApplyLanguage', ctrl_src)
@@ -207,34 +218,31 @@ class VbaApiCompatibilityTests(unittest.TestCase):
         dst_lsp = (TOOLS / 'CSA_DST.lsp').read_text()
         self.assertIn('(defun c:DST', dst_lsp)
 
-    def test_v56_section_lisp_parity_contracts(self):
-        # 1. Pure math & section parity test modules exist and stay ActiveX-free
+    def test_v56_section_ui_only_zero_excel_parity_contracts(self):
+        # 1. Zero Excel module or Excel.Application COM dependency anywhere in VBA/UI
+        self.assertFalse((VBA / 'modCSAStairExcel.bas').exists())
+        for path in list(VBA.glob('*.bas')) + list(UI.glob('*.cls')):
+            self.assertNotIn('Excel.Application', path.read_text(), path.name)
+
+        # 2. Pure math module stays ActiveX-free and provides unbounded line intersection
         math_src = (VBA / 'modCSAStairMath.bas').read_text()
         self.assertNotIn('ThisDrawing', math_src)
         self.assertNotIn('ModelSpace', math_src)
-        for sym in ('CSA_CleanPath', 'CSA_PolygonArea', 'CSA_SegIntersect',
+        for sym in ('CSA_LineIntersect', 'CSA_CleanPath', 'CSA_PolygonArea', 'CSA_SegIntersect',
                     'CSA_PointInPolygon', 'CSA_PathClearance', 'CSA_PathDistance',
                     'CSA_ParseBar', 'CSA_ParseYesNo', 'CSA_ParseLayerMode'):
             self.assertIn(sym, math_src)
 
-        # 2. Excel contract loader parity (24-pt BY2:CA500, 8 concrete cells, BJ28:BJ41, Z23:Z26)
-        xl_src = (VBA / 'modCSAStairExcel.bas').read_text()
-        for sym in ('ExcelH19', 'ExcelZ19', 'ExcelBA19', 'ExcelD31', 'ExcelD33',
-                    'ExcelBU21', 'ExcelBU22', 'ExcelAO27',
-                    'LowerLandingBar', 'UpperLandingBar', 'FlightBotBar', 'FlightTopBar',
-                    'CSA_ParseLayerMode', 'CSA_ParseYesNo', 'CSA_SupportLabel'):
-            self.assertIn(sym, xl_src)
-
-        # 3. Section geometry v5.6 parity (preflight, 15 detail dims, upper/lower beam anchors, R4 neck)
+        # 3. Section geometry v5.6 parity driven 100% by CSA_ComputeSection24Points
         geom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
-        for sym in ('CSA_SupportLabel', 'CSA_ValidateConcreteDetails', 'CSA_ValidateStepOptions',
+        for sym in ('CSA_ComputeSection24Points', 'CSA_SupportLabel',
+                    'CSA_ValidateConcreteDetails', 'CSA_ValidateStepOptions',
                     'CSA_ValidateRebarPreflight', 'CSA_ValidateSectionPreflight',
-                    'AddExcel15DetailDims', 'BuildBeamFlightEnd', 'BuildUpperBeamFlightEnd',
+                    'AddSection15DetailDims', 'BuildBeamFlightEnd', 'BuildUpperBeamFlightEnd',
                     'BuildUpperBeamLandingEnd', 'JointTurnAt', 'HookPoint',
                     'CalcNeckBox', 'BuildRoundedBox', 'QUARTER_BULGE',
                     'BuildStations', 'FindCalloutTargets', 'overall_width'):
             self.assertIn(sym, geom)
-        # Never coerce CSAPt2D UDT through IIf() in VBA
         self.assertNotRegex(geom, r'\bIIf\s*\([^)]*(?:CSA_Pt\s*\(|body\.[AB]\b)')
 
         # 4. Section ActiveX draw v5.6 parity (rollback, bulges, solid dots, Arial DK-KC, 144 collision)
@@ -246,21 +254,15 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'DrawSecCaption', 'ARCH_HALF_FACTOR'):
             self.assertIn(sym, draw)
 
-        # 5. UserForm Page 2 Section v5.6 controls & FormPreview Excel 24-pt branch
-        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
-        for name in ('txtTitleHeight', 'txtDimSpacing', 'txtDotBlankSize', 'txtTickSize',
-                     'cboRebarLayers', 'txtStartBarMark', 'chkOverallWidth',
-                     'chkConcreteDetails', 'chkElevations', 'chkSectionSymbol',
-                     'chkStepCounts', 'lblSupportSummary', 'CSA_ValidateSectionPreflight'):
-            self.assertIn(name, ctrl)
-        self.assertNotIn('LowerLandingBotBar', ctrl)
-        self.assertNotIn('LowerLandingTopBar', ctrl)
+        # 5. FormPreview renders the exact 24-pt UI section model
         fp = (VBA / 'modCSAStairFormPreview.bas').read_text()
-        self.assertIn('DrawExcel24SectionCanvas', fp)
+        self.assertIn('DrawSection24Canvas', fp)
+        self.assertIn('CSA_ComputeSection24Points', fp)
 
-        # 6. Packaged UI ZIP contains all v5.6 modules including Math and SectionTests
+        # 6. Packaged UI ZIP has zero Excel module and includes all v5.6 modules
         with ZipFile(TOOLS / 'CSA_Stair_VBA_UI_2018-2027.zip') as zf:
             names = set(zf.namelist())
+            self.assertNotIn('modCSAStairExcel.bas', names)
             for req in ('modCSAStairMath.bas', 'modCSAStairSectionGeom.bas',
                         'modCSAStairSectionDraw.bas', 'modCSAStairSectionTests.bas'):
                 self.assertIn(req, names)

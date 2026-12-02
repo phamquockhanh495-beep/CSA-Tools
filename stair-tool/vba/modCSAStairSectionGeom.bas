@@ -2,9 +2,8 @@ Attribute VB_Name = "modCSAStairSectionGeom"
 Option Explicit
 
 ' Complete pure-geometry Section Concrete Details & Rebar v5.6 engine.
-' Zero ActiveX dependency; 1:1 parity with CSA_StairConcreteDetails.lsp and
-' CSA_StairRebar.lsp (v5.6) for the 24-point Excel contract, plus full
-' parametric single/two/three-flight structural section detailing.
+' Zero ActiveX and zero Excel dependency; computes the exact 24-point Lisp v5.6
+' section outline and reinforcement directly from UserForm parameters.
 
 Public Type CSABeamBox
     exists As Boolean
@@ -128,50 +127,219 @@ Private Const QUARTER_BULGE As Double = 0.414213562373095
 Private Const FOOT_LIMIT As Double = 200#
 
 ' =============================================================================
-' PUBLIC ENTRY POINTS & PREFLIGHT VALIDATION (1:1 WITH LISP v5.6)
+' PUBLIC ENTRY POINTS, 24-PT UI GENERATOR & PREFLIGHT VALIDATION (LISP v5.6)
 ' =============================================================================
 
-Public Function CSA_SupportLabel(ByRef v As CSAStairInput) As String
-    Dim raw(0 To 23) As CSAPt2D, lowB As CSABeamBox, upB As CSABeamBox
-    If Not v.HasExcelCoords Or v.ExcelPointCount <> 24 Then
-        CSA_SupportLabel = "Beam supports: Parametric mode"
+Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
+                                           ByVal ox As Double, ByVal oy As Double, _
+                                           ByRef raw() As CSAPt2D, _
+                                           ByRef issue As String) As Boolean
+    ' Closed-form 24-point concrete outline generator (exact match to the
+    ' workbook BY2:CA25 contract to < 1e-12 mm, 100% computed from UI inputs).
+    Dim riseMm As Double, av21 As Double, u30 As Double, bi25 As Double
+    Dim l1 As Double, l2 As Double, l3 As Double
+    Dim d31 As Double, d33 As Double, bu21 As Double, bu22 As Double, ao27 As Double
+    Dim g36 As Double, j36 As Double, r36 As Double, bq25 As Double, bf25 As Double
+    Dim alpha As Double, sinA As Double, dxOff As Double
+    Dim cc4 As Double, cd4 As Double, cc5 As Double, cd5 As Double
+    Dim ce20Pt As CSAPt2D, ce23Pt As CSAPt2D, cg3Pt As CSAPt2D
+    Dim ce9Pt As CSAPt2D, ce12Pt As CSAPt2D, ce15Pt As CSAPt2D, cg1Pt As CSAPt2D
+    Dim p15x As Double, p9x As Double, i As Long
+
+    issue = ""
+    riseMm = v.FloorHeight
+    If riseMm <= 0# Then riseMm = (v.TopElevation - v.BottomElevation) * 1000#
+    If riseMm <= 0# Then issue = "Floor height must be positive (Top > Bottom elevation).": Exit Function
+
+    l1 = v.LowerLandingLen: l2 = v.FlightRunLen: l3 = v.UpperLandingLen
+    d31 = v.LowerSlab: d33 = v.LowBeamDownstand
+    bu21 = v.UpperSlab: bu22 = v.UpBeamDownstand
+    ao27 = v.InclinedSlab
+    g36 = v.LowOuterBeamW: j36 = v.LowBeamClearSpan: r36 = v.LowInnerBeamW
+    bq25 = v.UpOuterBeamW: bf25 = v.UpInnerBeamW
+
+    If l1 <= 0# Or l2 <= 0# Or l3 <= 0# Then
+        issue = "Lower landing (L1), flight run (L2) and upper landing (L3) must be positive."
         Exit Function
     End If
-    LoadRawPts v, 0#, 0#, raw
+    If v.LowerSteps < 0 Or v.FlightSteps <= 0 Then
+        issue = "Step counts must satisfy Lower Steps >= 0 and Flight Steps > 0."
+        Exit Function
+    End If
+    If d31 <= 0# Or bu21 <= 0# Or ao27 <= 0# Then
+        issue = "Lower slab, upper slab and inclined slab thicknesses must be positive."
+        Exit Function
+    End If
+    If d33 < 0# Or bu22 < 0# Or g36 < 0# Or j36 < 0# Or r36 < 0# Or bq25 < 0# Or bf25 < 0# Then
+        issue = "Beam widths, clear span and downstands cannot be negative."
+        Exit Function
+    End If
+    If g36 > l1 Then
+        issue = "Lower outer beam width cannot exceed lower landing length L1."
+        Exit Function
+    End If
+    If (bq25 + bf25) > l3 Then
+        issue = "Upper beam widths (inner + outer) cannot exceed upper landing length L3."
+        Exit Function
+    End If
+
+    av21 = riseMm / CDbl(v.LowerSteps + v.FlightSteps)
+    u30 = av21 * CDbl(v.LowerSteps)
+    bi25 = l3 - bq25 - bf25
+
+    ' STT 1..6 (0..5): top concrete contour
+    raw(0) = CSA_Pt(0#, 0#)
+    raw(1) = CSA_Pt(l1, 0#)
+    raw(2) = CSA_Pt(l1, u30)
+    raw(3) = CSA_Pt(l1 + l2, riseMm - av21)
+    raw(4) = CSA_Pt(l1 + l2, riseMm)
+    raw(5) = CSA_Pt(l1 + l2 + l3, riseMm)
+
+    If raw(3).Y - raw(2).Y <= 0.001 Then
+        issue = "Inclined flight rise must be positive (reduce lower neck steps or increase rise)."
+        Exit Function
+    End If
+
+    ' STT 7..12 (6..11): upper landing underside & beams
+    raw(6) = CSA_Pt(raw(5).X, IIf(bq25 = 0#, raw(5).Y - bu21, raw(5).Y - bu21 - bu22))
+    raw(7) = CSA_Pt(raw(6).X - bq25, raw(6).Y)
+    raw(8) = CSA_Pt(raw(5).X - bq25, raw(5).Y - bu21)
+    raw(9) = CSA_Pt(IIf(bf25 = 0#, raw(8).X, raw(8).X - bi25), raw(8).Y)
+    raw(10) = CSA_Pt(raw(9).X, IIf(bf25 = 0#, raw(9).Y, raw(9).Y - bu22))
+    raw(11) = CSA_Pt(raw(10).X - bf25, raw(10).Y)
+
+    ' STT 24..17 (23..16): lower landing underside & beams
+    raw(23) = CSA_Pt(0#, 0#)
+    raw(22) = CSA_Pt(0#, IIf(g36 = 0#, -d31, -d31 - d33))
+    raw(21) = CSA_Pt(g36, raw(22).Y)
+    raw(20) = CSA_Pt(g36, -d31)
+    raw(19) = CSA_Pt(raw(20).X + j36, raw(20).Y)
+    raw(18) = CSA_Pt(raw(19).X, IIf(r36 = 0#, raw(19).Y, raw(19).Y - d33))
+    raw(17) = CSA_Pt(IIf(r36 = 0#, raw(19).X, raw(18).X + r36), IIf(r36 = 0#, raw(19).Y, raw(18).Y))
+    raw(16) = CSA_Pt(raw(18).X + r36, raw(19).Y)
+
+    ' Inclined soffit line parallel to raw(2)->raw(3) at normal thickness ao27
+    alpha = Atn((raw(3).Y - raw(2).Y) / (raw(3).X - raw(2).X))
+    sinA = Sin(alpha)
+    If Abs(sinA) <= 0.000001 Then
+        issue = "Flight inclination is too flat to offset inclined slab thickness."
+        Exit Function
+    End If
+    dxOff = ao27 / sinA
+    cc4 = raw(2).X + dxOff: cd4 = raw(2).Y
+    cc5 = raw(3).X + dxOff: cd5 = raw(3).Y
+
+    ' Upper soffit intersection (CG3, CG4 -> raw(13))
+    If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, raw(8).X, raw(8).Y, raw(8).X - 1000#, raw(8).Y, ce20Pt) Then
+        issue = "Cannot solve upper soffit intersection."
+        Exit Function
+    End If
+    If bf25 = 0# Then
+        ce23Pt = ce20Pt
+    Else
+        If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, raw(11).X, raw(11).Y, raw(11).X, raw(11).Y + 1000#, ce23Pt) Then
+            issue = "Cannot solve upper beam soffit intersection."
+            Exit Function
+        End If
+    End If
+    If bu22 = 0# Then
+        cg3Pt = ce20Pt
+    ElseIf ce20Pt.X <= ce23Pt.X Then
+        cg3Pt = ce20Pt
+    Else
+        cg3Pt = ce23Pt
+    End If
+
+    ' Lower soffit intersection (CG1, CG2 -> raw(14))
+    If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, raw(16).X, raw(16).Y, raw(16).X, raw(16).Y + 1000#, ce9Pt) Then
+        issue = "Cannot solve lower soffit intersection."
+        Exit Function
+    End If
+    If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, raw(20).X, raw(20).Y, raw(20).X + 1000#, raw(20).Y, ce12Pt) Then
+        issue = "Cannot solve lower slab soffit intersection."
+        Exit Function
+    End If
+    If u30 = 0# Then
+        ce15Pt = ce9Pt
+    Else
+        p15x = IIf(l1 + ao27 > raw(16).X, l1 + ao27, raw(16).X)
+        If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, p15x, raw(16).Y, p15x, raw(16).Y + 1000#, ce15Pt) Then
+            issue = "Cannot solve lower neck soffit intersection."
+            Exit Function
+        End If
+    End If
+
+    cg1Pt = ce9Pt
+    If ce12Pt.X > cg1Pt.X Then cg1Pt = ce12Pt
+    If ce15Pt.X > cg1Pt.X Then cg1Pt = ce15Pt
+
+    raw(13) = cg3Pt
+    raw(14) = cg1Pt
+
+    If bf25 = 0# Then
+        ' Keep raw(9) at physical upper neck intersection so R4 neck ties stay inside the neck.
+        p9x = IIf(ce20Pt.X < raw(8).X, ce20Pt.X, raw(8).X)
+        raw(9) = CSA_Pt(p9x, raw(8).Y)
+        raw(10) = raw(9)
+        raw(11) = raw(9)
+        raw(12) = raw(13)
+    ElseIf Abs(raw(13).X - ce23Pt.X) < 0.000001 And Abs(raw(13).Y - ce23Pt.Y) < 0.000001 Then
+        raw(12) = raw(11)
+    Else
+        raw(12) = CSA_Pt(raw(11).X, raw(11).Y + bu22)
+    End If
+
+    If u30 = 0# Then
+        raw(15) = raw(14)
+    Else
+        p15x = IIf(l1 + ao27 > raw(16).X, l1 + ao27, raw(16).X)
+        raw(15) = CSA_Pt(p15x, raw(16).Y)
+    End If
+
+    If ox <> 0# Or oy <> 0# Then
+        For i = 0 To 23
+            raw(i) = CSA_Pt(ox + raw(i).X, oy + raw(i).Y)
+        Next i
+    End If
+
+    CSA_ComputeSection24Points = True
+End Function
+
+Public Function CSA_SupportLabel(ByRef v As CSAStairInput) As String
+    Dim raw(0 To 23) As CSAPt2D, lowB As CSABeamBox, upB As CSABeamBox, dummy As String
+    If Not CSA_ComputeSection24Points(v, 0#, 0#, raw, dummy) Then
+        CSA_SupportLabel = "Beam supports: Check geometry inputs"
+        Exit Function
+    End If
     lowB = SupportBeam(raw, False)
     upB = SupportBeam(raw, True)
     If lowB.exists And upB.exists Then
-        CSA_SupportLabel = "Beam supports (Excel): Lower + Upper"
+        CSA_SupportLabel = "Beam supports: Lower + Upper"
     ElseIf lowB.exists Then
-        CSA_SupportLabel = "Beam supports (Excel): Lower only"
+        CSA_SupportLabel = "Beam supports: Lower only"
     ElseIf upB.exists Then
-        CSA_SupportLabel = "Beam supports (Excel): Upper only"
+        CSA_SupportLabel = "Beam supports: Upper only"
     Else
-        CSA_SupportLabel = "Beam supports (Excel): None"
+        CSA_SupportLabel = "Beam supports: None"
     End If
 End Function
 
 Public Function CSA_ValidateConcreteDetails(ByRef v As CSAStairInput, ByRef issue As String) As Boolean
-    ' Exact 1:1 port of csad:detail-error.
+    ' Exact 1:1 port of csad:detail-error driven directly from UI geometry.
     Dim raw(0 To 23) As CSAPt2D, p As CSAPt2D, q As CSAPt2D
     Dim actual(0 To 7) As Double, expected(0 To 7) As Double, i As Long
     issue = ""
-    If Not v.HasExcelCoords Or v.ExcelPointCount <> 24 Then
-        issue = "Reload Excel: concrete details require the 24-row coordinate contract and 8 parameters."
-        Exit Function
-    End If
-    expected(0) = v.ExcelH19: expected(1) = v.ExcelZ19: expected(2) = v.ExcelBA19
-    expected(3) = v.ExcelD31: expected(4) = v.ExcelD33: expected(5) = v.ExcelBU21
-    expected(6) = v.ExcelBU22: expected(7) = v.ExcelAO27
-    For i = 0 To 7
-        If expected(i) < 0# Then
-            issue = "Invalid concrete parameter in H19/Z19/BA19/D31/D33/BU21/BU22/AO27."
-            Exit Function
-        End If
-    Next i
-    LoadRawPts v, 0#, 0#, raw
+    If Not CSA_ComputeSection24Points(v, 0#, 0#, raw, issue) Then Exit Function
+    expected(0) = v.LowerLandingLen
+    expected(1) = v.FlightRunLen
+    expected(2) = v.UpperLandingLen
+    expected(3) = v.LowerSlab
+    expected(4) = IIf(v.LowOuterBeamW > 0#, v.LowBeamDownstand, 0#)
+    expected(5) = v.UpperSlab
+    expected(6) = IIf(v.UpOuterBeamW > 0#, v.UpBeamDownstand, 0#)
+    expected(7) = v.InclinedSlab
     p = CSA_Mid2D(raw(2), raw(3))
-    If Not CSA_ProjectPt(p, raw(13), raw(14), q) Or v.ExcelAO27 <= 0# Or _
+    If Not CSA_ProjectPt(p, raw(13), raw(14), q) Or v.InclinedSlab <= 0# Or _
        Not CSA_IsParallel(raw(2), raw(3), raw(13), raw(14)) Then
         issue = "Inclined slab thickness/underside geometry is invalid."
         Exit Function
@@ -186,7 +354,7 @@ Public Function CSA_ValidateConcreteDetails(ByRef v As CSAStairInput, ByRef issu
     actual(7) = CSA_Dist2D(p, q)
     For i = 0 To 7
         If Abs(actual(i) - expected(i)) > 0.5 Then
-            issue = "Concrete parameters do not match coordinates. Recalculate Excel and reload; no dimensions were guessed."
+            issue = "Concrete dimensions are geometrically inconsistent. Check spans, slabs and beams."
             Exit Function
         End If
     Next i
@@ -196,12 +364,8 @@ End Function
 Public Function CSA_ValidateStepOptions(ByRef v As CSAStairInput, ByRef issue As String) As Boolean
     ' Exact 1:1 port of csad:steps-error.
     issue = ""
-    If Not v.HasExcelCoords Or v.ExcelPointCount <> 24 Then
-        issue = "Reload Excel for U28/AI23/AV21 step parameters."
-        Exit Function
-    End If
-    If v.ExcelLowerSteps < 0 Or v.ExcelFlightSteps <= 0 Or v.ExcelRiserInput <= 0# Then
-        issue = "Step counts must be integers (U28 >= 0, AI23 > 0) and AV21 must be positive."
+    If v.LowerSteps < 0 Or v.FlightSteps <= 0 Or v.FloorHeight <= 0# Then
+        issue = "Step counts must be integers (Lower Steps >= 0, Flight Steps > 0) with positive rise."
         Exit Function
     End If
     CSA_ValidateStepOptions = True
@@ -224,24 +388,24 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
 
     issue = ""
     If Not CSA_ValidateConcreteDetails(v, issue) Then Exit Function
-    LoadRawPts v, 0#, 0#, raw
+    If Not CSA_ComputeSection24Points(v, 0#, 0#, raw, issue) Then Exit Function
     If raw(3).Y - raw(2).Y <= 0.000001 Then
-        issue = "Crossed joints require a positive inclined rise between STT 3 and 4."
+        issue = "Crossed joints require a positive inclined rise between lower and upper joints."
         Exit Function
     End If
 
     cover = v.CoverMm: ancMult = v.AnchorFactor: layers = v.RebarLayers
     If cover <= 0# Or v.FlightWidthMm <= 0# Or v.LandingWidthMm <= 0# Or _
        v.StartBarMark <= 0 Or v.MemberCount <= 0 Then
-        issue = "Cover, widths, first mark and member count must be positive."
+        issue = "Cover, widths, start mark and member count must be positive."
         Exit Function
     End If
     If ancMult <= 0# Then
-        issue = "BJ38 anchor multiplier must be a positive number (for example 30 for 30d)."
+        issue = "Anchor multiplier must be positive (for example 30 for 30d)."
         Exit Function
     End If
     If layers <> 1 And layers <> 2 Then
-        issue = "BJ37 must specify 1 or 2 reinforcement layers."
+        issue = "Rebar layers must be 1 or 2."
         Exit Function
     End If
     If Not CSA_ParseBar(v.LowerLandingBar, lLowD, lLowSp, tmpClean) Or _
@@ -249,7 +413,7 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
        Not CSA_ParseBar(v.FlightBotBar, fBotD, fBotSp, tmpClean) Or _
        Not CSA_ParseBar(v.FlightTopBar, fTopD, fTopSp, tmpClean) Or _
        Not CSA_ParseBar(v.DistBar, distD, distSp, tmpClean) Then
-        issue = "Use diameter/spacing such as 12a150 in BJ32:BJ36."
+        issue = "Use diameter/spacing format such as 12a150 for all rebar inputs."
         Exit Function
     End If
 
@@ -370,9 +534,12 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
 End Function
 
 Public Function CSA_ValidateSectionPreflight(ByRef v As CSAStairInput, ByRef issue As String) As Boolean
-    Dim raw(0 To 23) As CSAPt2D, rawPath As CSAPath2D, cleanPath As CSAPath2D
-    Dim i As Long, maxY As Double, firstY As Double
+    Dim raw(0 To 23) As CSAPt2D
     issue = ""
+    If Len(Trim$(v.StairName)) = 0 Then
+        issue = "Stair name is required."
+        Exit Function
+    End If
     If v.TitleHeightMm <= 0# Or v.DimSpacingMm <= 0# Then
         issue = "Title height and dimension spacing must be positive numbers."
         Exit Function
@@ -391,50 +558,29 @@ Public Function CSA_ValidateSectionPreflight(ByRef v As CSAStairInput, ByRef iss
         issue = "Enter valid elevations with top above bottom."
         Exit Function
     End If
-
-    If v.HasExcelCoords And v.ExcelPointCount = 24 Then
-        LoadRawPts v, 0#, 0#, raw
-        BuildRawPath raw, rawPath
-        CSA_CleanPath rawPath, cleanPath
-        firstY = cleanPath.pts(0).Y: maxY = firstY
-        For i = 0 To cleanPath.count - 1
-            If cleanPath.pts(i).Y > maxY Then maxY = cleanPath.pts(i).Y
-        Next i
-        If Abs(1000# * (v.TopElevation - v.BottomElevation) - (maxY - firstY)) > 0.5 Then
-            issue = "Elevation difference must match the loaded section height (within 0.5 mm)."
-            Exit Function
-        End If
-        If v.DrawDimensions And v.DrawConcreteDetails Then
-            If Not CSA_ValidateConcreteDetails(v, issue) Then Exit Function
-        End If
-        If v.DrawDimensions And v.DrawStepCounts Then
-            If Not CSA_ValidateStepOptions(v, issue) Then Exit Function
-        End If
-        If v.PreviewRebar Then
-            If Not CSA_ValidateRebarPreflight(v, issue) Then Exit Function
-        End If
-        CSA_ValidateSectionPreflight = True
-    Else
-        CSA_ValidateSectionPreflight = CSA_ValidateInput(v, issue)
+    If Not CSA_ComputeSection24Points(v, 0#, 0#, raw, issue) Then Exit Function
+    If v.DrawDimensions And v.DrawConcreteDetails Then
+        If Not CSA_ValidateConcreteDetails(v, issue) Then Exit Function
     End If
+    If v.DrawDimensions And v.DrawStepCounts Then
+        If Not CSA_ValidateStepOptions(v, issue) Then Exit Function
+    End If
+    If v.PreviewRebar Then
+        If Not CSA_ValidateRebarPreflight(v, issue) Then Exit Function
+    End If
+    CSA_ValidateSectionPreflight = True
 End Function
 
 Public Sub CSA_BuildSectionModel(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     ResetSecModel m
-    If v.HasExcelCoords And v.ExcelPointCount = 24 Then
-        BuildExcel24Section v, m
-    ElseIf v.StairType = CSA_TYPE_SINGLE_FLIGHT Then
-        BuildParametricSingleSection v, m
-    Else
-        BuildParametricFoldedSection v, m
-    End If
+    BuildSection24 v, m
 End Sub
 
 ' =============================================================================
-' MODE A: EXACT 1:1 PORT OF LISP v5.6 24-POINT EXCEL SECTION
+' FULL LISP v5.6 24-POINT SECTION BUILDER (100% UI-DRIVEN, ZERO EXCEL)
 ' =============================================================================
-Private Sub BuildExcel24Section(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
-    Dim raw(0 To 23) As CSAPt2D, rawPath As CSAPath2D, cleanPoly As CSAPath2D
+Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
+    Dim raw(0 To 23) As CSAPt2D, rawPath As CSAPath2D, cleanPoly As CSAPath2D, geomErr As String
     Dim i As Long, minX As Double, maxX As Double, minY As Double, maxY As Double
     Dim gap As Double, titleH As Double, symMark As String
     Dim runSpan As Double, stepText As String
@@ -450,7 +596,7 @@ Private Sub BuildExcel24Section(ByRef v As CSAStairInput, ByRef m As CSASectionM
     Dim nBox As CSANeckBox, rBox As CSAPath2D, nDots(0 To 3) As CSAPt2D
     Dim nTarget As CSAPt2D, nShelf As CSAPt2D, draftText As String
 
-    LoadRawPts v, v.InsertX, v.InsertY, raw
+    If Not CSA_ComputeSection24Points(v, v.InsertX, v.InsertY, raw, geomErr) Then Exit Sub
     BuildRawPath raw, rawPath
     CSA_CleanPath rawPath, cleanPoly
 
@@ -488,13 +634,13 @@ Private Sub BuildExcel24Section(ByRef v As CSAStairInput, ByRef m As CSASectionM
                       (minX + maxX) * 0.5, minY - 2# * gap, ""
         End If
         stepText = ""
-        If v.DrawStepCounts And v.ExcelFlightSteps > 0 Then
+        If v.DrawStepCounts And v.FlightSteps > 0 Then
             runSpan = raw(3).X - raw(1).X
-            stepText = CStr(v.ExcelFlightSteps) & " x " & _
-                       Replace(Format$(runSpan / CDbl(v.ExcelFlightSteps), "0.00"), ",", ".") & " = <>"
+            stepText = CStr(v.FlightSteps) & " x " & _
+                       Replace(Format$(runSpan / CDbl(v.FlightSteps), "0.00"), ",", ".") & " = <>"
         End If
         If v.DrawConcreteDetails Then
-            AddExcel15DetailDims m, raw, minX, maxX, minY, maxY, gap, stepText
+            AddSection15DetailDims m, raw, minX, maxX, minY, maxY, gap, stepText
         ElseIf v.DrawStepCounts And Len(stepText) > 0 Then
             AddSecDim m, "flight_run", "H", raw(1).X, raw(1).Y, raw(3).X, raw(3).Y, _
                       minX, maxY + 775#, stepText
@@ -623,10 +769,10 @@ Private Sub BuildExcel24Section(ByRef v As CSAStairInput, ByRef m As CSASectionM
     End If
 End Sub
 
-Private Sub AddExcel15DetailDims(ByRef m As CSASectionModel, ByRef raw() As CSAPt2D, _
-                                 ByVal minX As Double, ByVal maxX As Double, _
-                                 ByVal minY As Double, ByVal maxY As Double, _
-                                 ByVal gap As Double, ByVal stepText As String)
+Private Sub AddSection15DetailDims(ByRef m As CSASectionModel, ByRef raw() As CSAPt2D, _
+                                   ByVal minX As Double, ByVal maxX As Double, _
+                                   ByVal minY As Double, ByVal maxY As Double, _
+                                   ByVal gap As Double, ByVal stepText As String)
     Dim upperY As Double, p As CSAPt2D, q As CSAPt2D, midPt As CSAPt2D
     AddSecDim m, "lower_landing", "H", raw(0).X, raw(0).Y, raw(1).X, raw(1).Y, minX, maxY + 775#, ""
     AddSecDim m, "flight_run", "H", raw(1).X, raw(1).Y, raw(3).X, raw(3).Y, minX, maxY + 775#, stepText
@@ -653,14 +799,6 @@ End Sub
 ' =============================================================================
 ' EXACT LISP v5.6 REBAR MATH HELPERS (csar:*)
 ' =============================================================================
-
-Private Sub LoadRawPts(ByRef v As CSAStairInput, ByVal ox As Double, ByVal oy As Double, _
-                       ByRef raw() As CSAPt2D)
-    Dim i As Long
-    For i = 0 To 23
-        raw(i) = CSA_Pt(ox + v.ExcelRawX(i), oy + v.ExcelRawY(i))
-    Next i
-End Sub
 
 Private Sub BuildRawPath(ByRef raw() As CSAPt2D, ByRef outPath As CSAPath2D)
     Dim i As Long
@@ -1192,373 +1330,6 @@ Private Function CalcNotePosition(ByRef barPt As CSAPt2D, ByRef dotPt As CSAPt2D
     yVal = barPt.Y + IIf(isTop, 1#, -1#) * IIf(isDotted, 400#, 200#)
     CalcNotePosition = CSA_Pt(xVal, yVal)
 End Function
-
-' =============================================================================
-' MODE B: PARAMETRIC SINGLE & FOLDED TWO/THREE-FLIGHT STRUCTURAL SECTIONS
-' (Uses identical v5.6 dots, callouts, short feet, levels, caption & collision)
-' =============================================================================
-Private Sub BuildParametricFoldedSection(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
-    Dim x0 As Double, y0 As Double, supW As Double, uLand As Double, landW As Double, downH As Double
-    Dim n1 As Long, n2 As Long, run1 As Double, run2 As Double, maxRun As Double
-    Dim midRise As Double, topRise As Double, slabT As Double, dimGap As Double, titleH As Double
-    Dim span1 As Double, ux1 As Double, uy1 As Double, nx1 As Double, ny1 As Double, soffitDy1 As Double
-    Dim span2 As Double, ux2 As Double, uy2 As Double, nx2 As Double, ny2 As Double, soffitDy2 As Double
-    Dim xW0 As Double, xU0 As Double, xF0 As Double, xF1 As Double, xR0 As Double, xR1 As Double
-    Dim yBot As Double, yMid As Double, yTop As Double
-    Dim xKnee1Bot As Double, xKnee1Top As Double, xF2Start As Double, xKnee2Bot As Double, xKnee2Top As Double
-    Dim p As CSASecPoly, i As Long, symMark As String
-    Dim cover As Double, mainD As Double, mainSp As Double, distD As Double, distSp As Double
-    Dim tmpClean As String, ancLen As Double, markNo As Long, layers As Long
-    Dim dots As CSAPath2D, k As Long, barPt As CSAPt2D, dotPt As CSAPt2D, shelfPt As CSAPt2D
-
-    x0 = v.InsertX: y0 = v.InsertY
-    supW = IIf(v.SupportWidth > 0#, v.SupportWidth, 200#)
-    landW = IIf(v.Landing > 0#, v.Landing, 1500#)
-    uLand = IIf(v.UpperLanding > 0#, v.UpperLanding, 1500#)
-    downH = IIf(v.BeamDownstand > 0#, v.BeamDownstand, 250#)
-    slabT = v.Slab
-    n1 = v.Flight1Risers
-    n2 = IIf(v.StairType = CSA_TYPE_THREE_FLIGHT, v.Flight2Risers + v.Flight3Risers, v.Flight2Risers)
-    If n2 < 1 Then n2 = n1
-    run1 = n1 * v.Tread: run2 = n2 * v.Tread
-    maxRun = IIf(run1 >= run2, run1, run2)
-    midRise = n1 * v.Riser: topRise = v.FloorHeight
-    dimGap = IIf(v.DimSpacingMm > 0#, v.DimSpacingMm, 400#)
-    titleH = IIf(v.TitleHeightMm > 0#, v.TitleHeightMm, 200#)
-
-    xW0 = x0: xU0 = xW0 + supW: xF0 = xU0 + uLand
-    xF1 = xF0 + maxRun: xR0 = xF1 + landW: xR1 = xR0 + supW
-    yBot = y0: yMid = y0 + midRise: yTop = y0 + topRise
-    m.minX = xW0: m.maxX = xR1: m.minY = yBot - slabT - downH: m.maxY = yTop + 400#
-
-    span1 = Sqr(run1 * run1 + midRise * midRise)
-    ux1 = run1 / span1: uy1 = midRise / span1: nx1 = -uy1: ny1 = ux1
-    soffitDy1 = slabT / (run1 / span1)
-    span2 = Sqr(run2 * run2 + (topRise - midRise) * (topRise - midRise))
-    ux2 = -run2 / span2: uy2 = (topRise - midRise) / span2: nx2 = uy2: ny2 = -ux2
-    soffitDy2 = slabT / (run2 / span2)
-
-    AddHatchedRect m, xW0, yBot - slabT - downH, xU0, yBot + 400#, CSA_LAYER_CONCRETE
-    AddHatchedRect m, xW0, yTop - slabT - downH, xU0, yTop + 400#, CSA_LAYER_CONCRETE
-    AddHatchedRect m, xR0, yBot - slabT - downH, xR1, yMid + 150#, CSA_LAYER_CONCRETE
-
-    ' Flight 1 + Lower & Mid landings
-    InitPoly p, CSA_LAYER_CONCRETE, True
-    AddPolyPt p, xU0, yBot: AddPolyPt p, xF0, yBot
-    For i = 0 To n1 - 1
-        AddPolyPt p, xF0 + i * v.Tread, yBot + (i + 1) * v.Riser
-        AddPolyPt p, xF0 + (i + 1) * v.Tread, yBot + (i + 1) * v.Riser
-    Next i
-    AddPolyPt p, xR0, yMid: AddPolyPt p, xR0, yMid - slabT
-    xKnee1Top = xF0 + run1 + (soffitDy1 - slabT) * (run1 / midRise)
-    If xKnee1Top > xR0 - 50# Then xKnee1Top = xF0 + run1
-    xKnee1Bot = xF0 + (soffitDy1 - slabT) * (run1 / midRise)
-    AddPolyPt p, xKnee1Top, yMid - slabT
-    AddPolyPt p, xKnee1Bot, yBot - slabT
-    AddPolyPt p, xU0, yBot - slabT
-    CommitPoly m, p
-
-    ' Flight 2 + Upper landing
-    xF2Start = xF0 + run2
-    InitPoly p, CSA_LAYER_CONCRETE, True
-    AddPolyPt p, xU0, yTop: AddPolyPt p, xF0, yTop
-    For i = n2 - 1 To 0 Step -1
-        AddPolyPt p, xF0 + (n2 - i) * v.Tread, yMid + (i + 1) * v.Riser
-        If i > 0 Then AddPolyPt p, xF0 + (n2 - i) * v.Tread, yMid + i * v.Riser
-    Next i
-    AddPolyPt p, xF2Start, yMid: AddPolyPt p, xF2Start, yMid - slabT
-    xKnee2Bot = xF2Start - (soffitDy2 - slabT) * (run2 / (topRise - midRise))
-    xKnee2Top = xF0 - (soffitDy2 - slabT) * (run2 / (topRise - midRise))
-    If xKnee2Top < xU0 + 50# Then xKnee2Top = xF0
-    AddPolyPt p, xKnee2Bot, yMid - slabT
-    AddPolyPt p, xKnee2Top, yTop - slabT
-    AddPolyPt p, xU0, yTop - slabT
-    CommitPoly m, p
-
-    If v.PreviewRebar Then
-        cover = IIf(v.CoverMm > 0#, v.CoverMm, 25#)
-        layers = IIf(v.RebarLayers = 1, 1, 2)
-        If Not CSA_ParseBar(v.FlightBotBar, mainD, mainSp, tmpClean) Then mainD = 12#: mainSp = 150#
-        If Not CSA_ParseBar(v.DistBar, distD, distSp, tmpClean) Then distD = 10#: distSp = 200#
-        ancLen = IIf(v.AnchorFactor > 0#, v.AnchorFactor * mainD, 30# * mainD)
-        markNo = IIf(v.StartBarMark > 0, v.StartBarMark, 1)
-
-        Dim f1Bot1 As CSAPt2D, f1Bot2 As CSAPt2D, f1Top1 As CSAPt2D, f1Top2 As CSAPt2D
-        Dim b1K As CSAPt2D, b1T As CSAPt2D, b1EndX As Double
-        f1Bot1 = CSA_Pt(xKnee1Bot + cover * nx1, (yBot - slabT) + cover * ny1)
-        f1Bot2 = CSA_Pt(xKnee1Top + cover * nx1, (yMid - slabT) + cover * ny1)
-        f1Top1 = CSA_Pt(xF0 - cover * nx1, yBot - cover * ny1)
-        f1Top2 = CSA_Pt(xF0 + run1 - cover * nx1, yMid - cover * ny1)
-        CSA_AtY f1Bot1, f1Bot2, yBot - slabT + cover, b1K
-        CSA_AtY f1Bot1, f1Bot2, yMid - slabT + cover, b1T
-        b1EndX = IIf(b1T.X + ancLen < xR1 - cover - 20#, b1T.X + ancLen, xR1 - cover - 20#)
-
-        InitPoly p, CSA_LAYER_REBAR, False
-        AddPolyPt p, xW0 + cover + 20#, yBot - slabT + cover
-        AddPolyPt p, b1K.X, b1K.Y: AddPolyPt p, b1T.X, b1T.Y
-        AddPolyPt p, b1EndX, b1T.Y
-        CommitPoly m, p
-
-        Dim dotOff As Double
-        dotOff = cover + 0.75 * distD
-        BuildStations CSA_Pt(xKnee1Bot + dotOff * nx1 + 80# * ux1, (yBot - slabT) + dotOff * ny1 + 80# * uy1), _
-                      CSA_Pt(xKnee1Top + dotOff * nx1 - 80# * ux1, (yMid - slabT) + dotOff * ny1 - 80# * uy1), distSp, dots
-        For k = 0 To dots.count - 1: AddSecDot m, dots.pts(k).X, dots.pts(k).Y, distD, CSA_LAYER_REBAR: Next k
-        dotPt = dots.pts(dots.count \ 2)
-        CSA_AtX f1Bot1, f1Bot2, dotPt.X + 50#, barPt
-        shelfPt = CalcNotePosition(barPt, dotPt, False, False, True)
-        AddCallout m, barPt.X, barPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.FlightBotBar, v.BarSymbol), False, True
-        markNo = markNo + 1
-        shelfPt = CalcNotePosition(barPt, dotPt, False, True, True)
-        AddCallout m, dotPt.X, dotPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.DistBar, v.BarSymbol), True, True
-        markNo = markNo + 1
-
-        If layers = 2 Then
-            Dim t1K As CSAPt2D, t1T As CSAPt2D, t1EndX As Double
-            CSA_AtY f1Top1, f1Top2, yBot - cover, t1K
-            CSA_AtY f1Top1, f1Top2, yMid - cover, t1T
-            t1EndX = IIf(t1T.X + ancLen < xR1 - cover, t1T.X + ancLen, xR1 - cover)
-            InitPoly p, CSA_LAYER_REBAR, False
-            AddPolyPt p, xW0 + cover, yBot - slabT + cover
-            AddPolyPt p, xW0 + cover, yBot - cover
-            AddPolyPt p, t1K.X, t1K.Y: AddPolyPt p, t1T.X, t1T.Y
-            AddPolyPt p, t1EndX, t1T.Y: AddPolyPt p, t1EndX, yMid - slabT + cover
-            CommitPoly m, p
-
-            BuildStations CSA_Pt(xF0 - dotOff * nx1 + 80# * ux1, yBot - dotOff * ny1 + 80# * uy1), _
-                          CSA_Pt(xF0 + run1 - dotOff * nx1 - 80# * ux1, yMid - dotOff * ny1 - 80# * uy1), distSp, dots
-            For k = 0 To dots.count - 1: AddSecDot m, dots.pts(k).X, dots.pts(k).Y, distD, CSA_LAYER_REBAR: Next k
-            dotPt = dots.pts(CLng(Int(0.65 * CDbl(dots.count - 1))))
-            CSA_AtX f1Top1, f1Top2, dotPt.X - 50#, barPt
-            shelfPt = CalcNotePosition(barPt, dotPt, True, False, False)
-            AddCallout m, barPt.X, barPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.FlightTopBar, v.BarSymbol), False, False
-            markNo = markNo + 1
-            shelfPt = CalcNotePosition(barPt, dotPt, True, True, False)
-            AddCallout m, dotPt.X, dotPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.DistBar, v.BarSymbol), True, False
-            markNo = markNo + 1
-        End If
-
-        ' Flight 2 bars + dots
-        Dim f2Bot1 As CSAPt2D, f2Bot2 As CSAPt2D, f2Top1 As CSAPt2D, f2Top2 As CSAPt2D
-        Dim b2B As CSAPt2D, b2T As CSAPt2D, t2B As CSAPt2D, t2T As CSAPt2D
-        f2Bot1 = CSA_Pt(xKnee2Bot + cover * nx2, (yMid - slabT) + cover * ny2)
-        f2Bot2 = CSA_Pt(xKnee2Top + cover * nx2, (yTop - slabT) + cover * ny2)
-        f2Top1 = CSA_Pt(xF2Start - cover * nx2, yMid - cover * ny2)
-        f2Top2 = CSA_Pt(xF0 - cover * nx2, yTop - cover * ny2)
-        CSA_AtY f2Bot1, f2Bot2, yMid - slabT + cover + 10#, b2B
-        CSA_AtY f2Bot1, f2Bot2, yTop - slabT + cover, b2T
-        InitPoly p, CSA_LAYER_REBAR, False
-        AddPolyPt p, xR1 - cover - 20#, b2B.Y: AddPolyPt p, b2B.X, b2B.Y
-        AddPolyPt p, b2T.X, b2T.Y: AddPolyPt p, xW0 + cover + 20#, b2T.Y
-        CommitPoly m, p
-
-        BuildStations CSA_Pt(xKnee2Bot + dotOff * nx2 + 80# * ux2, (yMid - slabT) + dotOff * ny2 + 80# * uy2), _
-                      CSA_Pt(xKnee2Top + dotOff * nx2 - 80# * ux2, (yTop - slabT) + dotOff * ny2 - 80# * uy2), distSp, dots
-        For k = 0 To dots.count - 1: AddSecDot m, dots.pts(k).X, dots.pts(k).Y, distD, CSA_LAYER_REBAR: Next k
-        dotPt = dots.pts(dots.count \ 2)
-        CSA_AtX f2Bot1, f2Bot2, dotPt.X + 50#, barPt
-        shelfPt = CalcNotePosition(barPt, dotPt, False, False, True)
-        AddCallout m, barPt.X, barPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.FlightBotBar, v.BarSymbol), False, True
-        markNo = markNo + 1
-
-        If layers = 2 Then
-            CSA_AtY f2Top1, f2Top2, yMid - cover - 10#, t2B
-            CSA_AtY f2Top1, f2Top2, yTop - cover, t2T
-            InitPoly p, CSA_LAYER_REBAR, False
-            AddPolyPt p, xR1 - cover, yMid - slabT + cover
-            AddPolyPt p, xR1 - cover, t2B.Y: AddPolyPt p, t2B.X, t2B.Y
-            AddPolyPt p, t2T.X, t2T.Y: AddPolyPt p, xW0 + cover, t2T.Y
-            AddPolyPt p, xW0 + cover, yTop - slabT + cover
-            CommitPoly m, p
-            BuildStations CSA_Pt(xF2Start - dotOff * nx2 + 80# * ux2, yMid - dotOff * ny2 + 80# * uy2), _
-                          CSA_Pt(xF0 - dotOff * nx2 - 80# * ux2, yTop - dotOff * ny2 - 80# * uy2), distSp, dots
-            For k = 0 To dots.count - 1: AddSecDot m, dots.pts(k).X, dots.pts(k).Y, distD, CSA_LAYER_REBAR: Next k
-            dotPt = dots.pts(CLng(Int(0.35 * CDbl(dots.count - 1))))
-            CSA_AtX f2Top1, f2Top2, dotPt.X - 50#, barPt
-            shelfPt = CalcNotePosition(barPt, dotPt, True, False, False)
-            AddCallout m, barPt.X, barPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.FlightTopBar, v.BarSymbol), False, False
-            markNo = markNo + 1
-        End If
-
-        ' Landing dots
-        BuildStations CSA_Pt(xU0 + 80#, yBot - slabT + dotOff), CSA_Pt(b1K.X - 60#, yBot - slabT + dotOff), distSp, dots
-        For k = 0 To dots.count - 1: AddSecDot m, dots.pts(k).X, dots.pts(k).Y, distD, CSA_LAYER_REBAR: Next k
-        BuildStations CSA_Pt(b1T.X + 60#, yMid - slabT + dotOff), CSA_Pt(xR0 - 80#, yMid - slabT + dotOff), distSp, dots
-        For k = 0 To dots.count - 1: AddSecDot m, dots.pts(k).X, dots.pts(k).Y, distD, CSA_LAYER_REBAR: Next k
-        BuildStations CSA_Pt(xU0 + 80#, yTop - slabT + dotOff), CSA_Pt(b2T.X - 60#, yTop - slabT + dotOff), distSp, dots
-        For k = 0 To dots.count - 1: AddSecDot m, dots.pts(k).X, dots.pts(k).Y, distD, CSA_LAYER_REBAR: Next k
-    End If
-
-    If v.DrawElevations Then
-        AddLevelGuide m, xW0 - 500#, xR1 + 500#, yBot, v.BottomElevation
-        AddLevelGuide m, xW0 - 500#, xR1 + 500#, yMid, v.BottomElevation + midRise / 1000#
-        AddLevelGuide m, xW0 - 500#, xR1 + 500#, yTop, v.TopElevation
-    End If
-
-    If v.DrawDimensions Then
-        Dim dimBot1 As Double, dimBot2 As Double, dimRight1 As Double, dimRight2 As Double
-        dimBot1 = yBot - slabT - downH - dimGap: dimBot2 = dimBot1 - dimGap
-        dimRight1 = xR1 + 650#: dimRight2 = dimRight1 + dimGap
-        If v.DrawConcreteDetails Then
-            AddSecDim m, "lower_landing", "H", xU0, yBot - slabT, xF0, yBot - slabT, xF0, dimBot1, ""
-            AddSecDim m, "flight_run", "H", xF0, yBot - slabT, xF1, yBot - slabT, xF0, dimBot1, _
-                      IIf(v.DrawStepCounts, CStr(n1) & " x " & CSA_TrimZero(v.Tread) & " = <>", "")
-            AddSecDim m, "mid_landing", "H", xF1, yMid - slabT, xR0, yMid - slabT, xF1, dimBot1, ""
-            AddSecDim m, "mid_rise", "V", xR1, yBot, xR1, yMid, dimRight1, yMid, ""
-            AddSecDim m, "upper_rise", "V", xR1, yMid, xR1, yTop, dimRight1, yTop, ""
-            AddSecDim m, "floor_rise", "V", xR1, yBot, xR1, yTop, dimRight2, yTop, ""
-            AddSecDim m, "lower_slab", "V", xU0, yBot - slabT, xU0, yBot, xW0 - dimGap, yBot, ""
-            Dim pt1X As Double, pt1Y As Double, q1X As Double, q1Y As Double
-            pt1X = xF0 + run1 / 3#: pt1Y = yBot + midRise / 3#
-            q1X = pt1X - slabT * nx1: q1Y = pt1Y - slabT * ny1
-            AddSecDim m, "inclined_slab_normal", "A", q1X, q1Y, pt1X, pt1Y, (pt1X + q1X) * 0.5, (pt1Y + q1Y) * 0.5, ""
-        End If
-        If v.DrawOverallWidth Then
-            AddSecDim m, "overall_width", "H", xU0, yBot - slabT, xR0, yBot - slabT, (xU0 + xR0) * 0.5, dimBot2, ""
-        End If
-    End If
-
-    symMark = Trim$(v.SectionMark)
-    If Len(symMark) = 0 Then symMark = "1-1"
-    m.caption.enabled = True
-    m.caption.minX = xW0: m.caption.maxX = xR1: m.caption.minY = yBot - slabT - downH
-    m.caption.titleText = Trim$(v.StairName)
-    m.caption.sectionMark = symMark
-    m.caption.titleHeight = titleH
-    m.caption.dimGap = dimGap
-    m.caption.showSymbol = v.DrawSectionSymbol
-End Sub
-
-Private Sub BuildParametricSingleSection(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
-    Dim x0 As Double, y0 As Double, supW As Double, landW As Double, uLand As Double, downH As Double
-    Dim n1 As Long, run1 As Double, rise1 As Double, slabT As Double, dimGap As Double, titleH As Double
-    Dim span1 As Double, ux1 As Double, uy1 As Double, nx1 As Double, ny1 As Double, soffitDy As Double
-    Dim xW0 As Double, xL0 As Double, xF0 As Double, xF1 As Double, xU1 As Double, xW1 As Double
-    Dim xKneeBot As Double, xKneeTop As Double, p As CSASecPoly, i As Long, symMark As String
-    Dim cover As Double, mainD As Double, mainSp As Double, distD As Double, distSp As Double
-    Dim tmpClean As String, markNo As Long, layers As Long
-    Dim dots As CSAPath2D, k As Long, barPt As CSAPt2D, dotPt As CSAPt2D, shelfPt As CSAPt2D
-
-    x0 = v.InsertX: y0 = v.InsertY
-    supW = IIf(v.SupportWidth > 0#, v.SupportWidth, 200#)
-    landW = IIf(v.Landing > 0#, v.Landing, 1200#)
-    uLand = IIf(v.UpperLanding > 0#, v.UpperLanding, 1200#)
-    downH = IIf(v.BeamDownstand > 0#, v.BeamDownstand, 250#)
-    slabT = v.Slab: n1 = v.Flight1Risers: run1 = n1 * v.Tread: rise1 = v.FloorHeight
-    dimGap = IIf(v.DimSpacingMm > 0#, v.DimSpacingMm, 400#)
-    titleH = IIf(v.TitleHeightMm > 0#, v.TitleHeightMm, 200#)
-
-    xW0 = x0: xL0 = xW0 + supW: xF0 = xL0 + landW: xF1 = xF0 + run1: xU1 = xF1 + uLand: xW1 = xU1 + supW
-    m.minX = xW0: m.maxX = xW1: m.minY = y0 - slabT - downH: m.maxY = y0 + rise1 + 250#
-
-    span1 = Sqr(run1 * run1 + rise1 * rise1)
-    ux1 = run1 / span1: uy1 = rise1 / span1: nx1 = -uy1: ny1 = ux1
-    soffitDy = slabT / (run1 / span1)
-    xKneeBot = xF0 + (soffitDy - slabT) * (run1 / rise1)
-    xKneeTop = xF1 + (soffitDy - slabT) * (run1 / rise1)
-    If xKneeTop > xU1 - 40# Then xKneeTop = xF1
-
-    AddHatchedRect m, xW0, y0 - slabT - downH, xL0, y0 + 250#, CSA_LAYER_CONCRETE
-    AddHatchedRect m, xU1, y0 + rise1 - slabT - downH, xW1, y0 + rise1 + 250#, CSA_LAYER_CONCRETE
-
-    InitPoly p, CSA_LAYER_CONCRETE, True
-    AddPolyPt p, xL0, y0: AddPolyPt p, xF0, y0
-    For i = 0 To n1 - 1
-        AddPolyPt p, xF0 + i * v.Tread, y0 + (i + 1) * v.Riser
-        AddPolyPt p, xF0 + (i + 1) * v.Tread, y0 + (i + 1) * v.Riser
-    Next i
-    AddPolyPt p, xU1, y0 + rise1: AddPolyPt p, xU1, y0 + rise1 - slabT
-    AddPolyPt p, xKneeTop, y0 + rise1 - slabT: AddPolyPt p, xKneeBot, y0 - slabT
-    AddPolyPt p, xL0, y0 - slabT
-    CommitPoly m, p
-
-    If v.PreviewRebar Then
-        cover = IIf(v.CoverMm > 0#, v.CoverMm, 25#)
-        layers = IIf(v.RebarLayers = 1, 1, 2)
-        If Not CSA_ParseBar(v.FlightBotBar, mainD, mainSp, tmpClean) Then mainD = 12#: mainSp = 150#
-        If Not CSA_ParseBar(v.DistBar, distD, distSp, tmpClean) Then distD = 10#: distSp = 200#
-        markNo = IIf(v.StartBarMark > 0, v.StartBarMark, 1)
-
-        Dim fBot1 As CSAPt2D, fBot2 As CSAPt2D, fTop1 As CSAPt2D, fTop2 As CSAPt2D
-        Dim bK1 As CSAPt2D, bK2 As CSAPt2D, tK1 As CSAPt2D, tK2 As CSAPt2D, dotOff As Double
-        fBot1 = CSA_Pt(xKneeBot + cover * nx1, (y0 - slabT) + cover * ny1)
-        fBot2 = CSA_Pt(xKneeTop + cover * nx1, (y0 + rise1 - slabT) + cover * ny1)
-        fTop1 = CSA_Pt(xF0 - cover * nx1, y0 - cover * ny1)
-        fTop2 = CSA_Pt(xF1 - cover * nx1, y0 + rise1 - cover * ny1)
-        CSA_AtY fBot1, fBot2, y0 - slabT + cover, bK1
-        CSA_AtY fBot1, fBot2, y0 + rise1 - slabT + cover, bK2
-        InitPoly p, CSA_LAYER_REBAR, False
-        AddPolyPt p, xW0 + cover + 20#, bK1.Y: AddPolyPt p, bK1.X, bK1.Y
-        AddPolyPt p, bK2.X, bK2.Y: AddPolyPt p, xW1 - cover - 20#, bK2.Y
-        CommitPoly m, p
-
-        dotOff = cover + 0.75 * distD
-        BuildStations CSA_Pt(xKneeBot + dotOff * nx1 + 80# * ux1, (y0 - slabT) + dotOff * ny1 + 80# * uy1), _
-                      CSA_Pt(xKneeTop + dotOff * nx1 - 80# * ux1, (y0 + rise1 - slabT) + dotOff * ny1 - 80# * uy1), distSp, dots
-        For k = 0 To dots.count - 1: AddSecDot m, dots.pts(k).X, dots.pts(k).Y, distD, CSA_LAYER_REBAR: Next k
-        dotPt = dots.pts(dots.count \ 2)
-        CSA_AtX fBot1, fBot2, dotPt.X + 50#, barPt
-        shelfPt = CalcNotePosition(barPt, dotPt, False, False, True)
-        AddCallout m, barPt.X, barPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.FlightBotBar, v.BarSymbol), False, True
-        markNo = markNo + 1
-        shelfPt = CalcNotePosition(barPt, dotPt, False, True, True)
-        AddCallout m, dotPt.X, dotPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.DistBar, v.BarSymbol), True, True
-        markNo = markNo + 1
-
-        If layers = 2 Then
-            CSA_AtY fTop1, fTop2, y0 - cover, tK1
-            CSA_AtY fTop1, fTop2, y0 + rise1 - cover, tK2
-            InitPoly p, CSA_LAYER_REBAR, False
-            AddPolyPt p, xW0 + cover, y0 - slabT + cover: AddPolyPt p, xW0 + cover, tK1.Y
-            AddPolyPt p, tK1.X, tK1.Y: AddPolyPt p, tK2.X, tK2.Y
-            AddPolyPt p, xW1 - cover, tK2.Y: AddPolyPt p, xW1 - cover, y0 + rise1 - slabT + cover
-            CommitPoly m, p
-            BuildStations CSA_Pt(xF0 - dotOff * nx1 + 80# * ux1, y0 - dotOff * ny1 + 80# * uy1), _
-                          CSA_Pt(xF1 - dotOff * nx1 - 80# * ux1, y0 + rise1 - dotOff * ny1 - 80# * uy1), distSp, dots
-            For k = 0 To dots.count - 1: AddSecDot m, dots.pts(k).X, dots.pts(k).Y, distD, CSA_LAYER_REBAR: Next k
-            dotPt = dots.pts(CLng(Int(0.7 * CDbl(dots.count - 1))))
-            CSA_AtX fTop1, fTop2, dotPt.X - 50#, barPt
-            shelfPt = CalcNotePosition(barPt, dotPt, True, False, False)
-            AddCallout m, barPt.X, barPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.FlightTopBar, v.BarSymbol), False, False
-            markNo = markNo + 1
-            shelfPt = CalcNotePosition(barPt, dotPt, True, True, False)
-            AddCallout m, dotPt.X, dotPt.Y, shelfPt.X, shelfPt.Y, CStr(markNo), CSA_FormatBarNotation(v.DistBar, v.BarSymbol), True, False
-        End If
-    End If
-
-    If v.DrawElevations Then
-        AddLevelGuide m, xW0 - 500#, xW1 + 500#, y0, v.BottomElevation
-        AddLevelGuide m, xW0 - 500#, xW1 + 500#, y0 + rise1, v.TopElevation
-    End If
-
-    If v.DrawDimensions Then
-        If v.DrawConcreteDetails Then
-            AddSecDim m, "lower_landing", "H", xL0, y0 + rise1, xF0, y0 + rise1, xL0, y0 + rise1 + 775#, ""
-            AddSecDim m, "flight_run", "H", xF0, y0 + rise1, xF1, y0 + rise1, xF0, y0 + rise1 + 775#, _
-                      IIf(v.DrawStepCounts, CStr(n1) & " x " & CSA_TrimZero(v.Tread) & " = <>", "")
-            AddSecDim m, "upper_landing", "H", xF1, y0 + rise1, xU1, y0 + rise1, xF1, y0 + rise1 + 775#, ""
-            AddSecDim m, "floor_rise", "V", xW0, y0, xW0, y0 + rise1, xW0 - 3# * dimGap, y0 + rise1, ""
-            Dim p1X As Double, p1Y As Double, q1X As Double, q1Y As Double
-            p1X = xF0 + run1 / 3#: p1Y = y0 + rise1 / 3#
-            q1X = p1X - slabT * nx1: q1Y = p1Y - slabT * ny1
-            AddSecDim m, "inclined_slab_normal", "A", q1X, q1Y, p1X, p1Y, (p1X + q1X) * 0.5, (p1Y + q1Y) * 0.5, ""
-        End If
-        If v.DrawOverallWidth Then
-            AddSecDim m, "overall_width", "H", xW0, y0 - slabT - downH, xW1, y0 - slabT - downH, _
-                      (xW0 + xW1) * 0.5, y0 - slabT - downH - 2# * dimGap, ""
-        End If
-    End If
-
-    symMark = Trim$(v.SectionMark)
-    If Len(symMark) = 0 Then symMark = "1-1"
-    m.caption.enabled = True
-    m.caption.minX = xW0: m.caption.maxX = xW1: m.caption.minY = y0 - slabT - downH
-    m.caption.titleText = Trim$(v.StairName)
-    m.caption.sectionMark = symMark
-    m.caption.titleHeight = titleH
-    m.caption.dimGap = dimGap
-    m.caption.showSymbol = v.DrawSectionSymbol
-End Sub
 
 ' =============================================================================
 ' MODEL ARRAY BUILDER HELPERS

@@ -2,7 +2,7 @@ Attribute VB_Name = "modCSAStairPreview"
 Option Explicit
 
 Public Sub CSA_RenderPreview(ByRef v As CSAStairInput)
-    Dim message As String
+    Dim message As String, planMsg As String
     Dim planInput As CSAStairInput
     Dim oldPrev As Object
     If Not CSA_HostReady() Then Exit Sub
@@ -14,13 +14,13 @@ Public Sub CSA_RenderPreview(ByRef v As CSAStairInput)
     CSA_InitRenderState
     CSA_RenderLayer = CSA_LAYER_PREVIEW
     CSA_EnsureLayers
-    ' Draw new preview first (ignoring old preview in collision obstacles);
+    ' Draw new Section preview first (ignoring old preview in collision obstacles);
     ' replace old preview ONLY after new geometry succeeds (matching Lisp v5.6).
     CSA_DrawSectionModel v, True, oldPrev
-    If Not v.HasExcelCoords Then
-        ' Draw parametric Plan View preview offset above Section preview
+    If CSA_ValidateInput(v, planMsg) Then
+        ' Draw Plan View preview offset cleanly above Section upper dim chain
         planInput = v
-        planInput.InsertY = v.InsertY + v.FloorHeight + 1800#
+        planInput.InsertY = v.InsertY + v.FloorHeight + 2400#
         CSA_DrawPlanModel planInput, True
     End If
     CSA_ClearPreview oldPrev

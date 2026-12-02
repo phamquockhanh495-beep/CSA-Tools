@@ -17,8 +17,6 @@
    - `vba/modCSAStairSectionGeom.bas`
    - `vba/modCSAStairSectionDraw.bas`
    - `vba/modCSAStairFormPreview.bas`
-   - `vba/modCSAStairExcel.bas`
-   - `vba/modCSAStairLegacy.bas`
    - `vba/modCSAStairAdapter.bas`
    - `vba/modCSAStairPreview.bas`
    - `vba/modCSAStairMain.bas`
@@ -34,14 +32,15 @@
    - Or open `frmCSAStair` in Design view, drop one temporary control from the Toolbox onto the form and delete it; VBA will bind `Microsoft Forms 2.0 Object Library` automatically.
 6. Run macro **`DST`** or **`CSA_STAIRDRAW`** (or APPLOAD `CSA_DST.lsp` and type `DST` on the AutoCAD command line).
 
-## Layout built at runtime (matches `docs/CSA-Stair-Drawing-UI-Mockup.png` + Lisp v5.6 Section parity)
+## Layout built at runtime (100% UI-configured, zero Excel)
 
 - **Header:** CSA stair vector emblem, `Stair Drawing`, `CSA TOOLS | STAIR DRAWING`, EN/VI language switcher, `Author: CoAnTran`.
-- **Left panel (`Stair Parameters`):**
-  - **General tab:** `Stair Name`, `Stair Type` (`Two Flight (With Landing)`, `Three Flight`, `Single Flight`), `Width (mm)`, `Bottom Elev. (m)`, `Top Elev. (m)`, `Riser (mm)`, `Tread (mm)`, `Slab Thick. (mm)`, `Scale`.
-  - **Plan & Rebar tab:** `Flight 1/2/3 Risers`, `Mid Landing`, `Upper Landing`, `Well Gap`, `Support Width`, `Start Direction (UP/DN)`, `Section Mark`, `DimStyle` (loaded from active DWG), `Cover (mm)`, `Main Rebar`, `Dist. Rebar`, `Anchor (x d)`, `Bar Symbol (%%C / T)`.
-  - **Section tab (Lisp v5.6 parity):** `Title Height`, `Dim Spacing`, `Dot Blank`, `Arch Tick`, `Rebar Layers (1/2)`, `Start Mark`, toggles (`Overall width`, `Concrete details (15 dims)`, `Elevations`, `Section symbol`, `Step count x tread`), and live `Beam supports` indicator.
+- **Left panel (`Stair Parameters` — 4 tabs):**
+  - **General / Cơ bản:** `Stair Name`, `Section Mark`, `Stair Type`, `Bottom / Top Elev. (m)`, `Lower Landing L1`, `Flight Run L2`, `Upper Landing L3`, `Neck / Flight Steps`, `Flight / Landing Width`, `DimStyle`, `Scale`.
+  - **Beams / BT & Dầm:** `Inclined Slab`, `Lower / Upper Slab`, `Lower Outer / Inner Beam W`, `Lower Clear Span`, `Lower Downstand`, `Upper Inner / Outer Beam W`, `Upper Downstand`, and live `Beam supports` indicator (set beam width to `0` for no beam / automatic R4 neck ties).
+  - **Rebar / Cốt thép:** `Cover (mm)`, `Flight Bot Bar`, `Flight Top Bar`, `Lower Landing Bar`, `Upper Landing Bar`, `Dist. Rebar`, `Layers (1/2)`, `Anchor (x d)`, `Start Mark`, `Member Qty`, `Bar Symbol (%%C / T)`, and 4 switches (`Upper/Lower landing bars & transverse dots`).
+  - **Display / Hiển thị:** `Title Height`, `Dim Spacing`, `Dot Blank`, `Arch Tick`, 5 toggles (`Overall width`, `Concrete details (15 dims)`, `Elevations`, `Section symbol`, `Step count x tread`), plus Plan View parameters (`Flights 1/2/3`, `Tread`, `Mid Landing`, `Well Gap`, `Start Direction`).
 - **Right panel (`Preview`):**
-  - `MultiPage` with **Section View** (renders actual 24-pt Excel section or parametric section) and **Plan View** tabs via Win32 GDI (`modCSAStairFormPreview.bas`).
+  - `MultiPage` with **Section View** (live 24-pt concrete + beams + v5.6 rebar + dots + callouts) and **Plan View** via Win32 GDI (`modCSAStairFormPreview.bas`).
   - Summary bar and live v5.6 preflight status line.
-- **Bottom bar:** `Options` (`Draw Dimensions`, `Draw Reinforcement`, `Create CSA Layers`, `Open Excel`) and direct pick-and-draw buttons (`Load Excel`, `Preview`, `Draw Section`, `Draw Plan`, `Clear`, `Cancel`).
+- **Bottom bar:** `Options` (`Draw Dimensions`, `Draw Reinforcement`, `Create CSA Layers`) and direct pick-and-draw buttons (`Defaults`, `Preview`, `Draw Section`, `Draw Plan`, `Clear`, `Cancel`).

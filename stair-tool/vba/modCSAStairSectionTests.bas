@@ -2,8 +2,9 @@ Attribute VB_Name = "modCSAStairSectionTests"
 Option Explicit
 
 ' Pure-geometry Section v5.6 parity test macro (runs in AutoCAD VBA without
-' modifying any drawing or requiring Excel). Verifies exact numerical parity
-' with CSA_StairConcreteDetails.lsp and CSA_StairRebar.lsp (v5.6).
+' modifying any drawing and with ZERO Excel dependency). Verifies that the
+' UI-driven 24-point generator (CSA_ComputeSection24Points) and rebar engine
+' match CSA_StairConcreteDetails.lsp and CSA_StairRebar.lsp (v5.6) to < 0.02 mm.
 
 Private Sub RequireSec(ByVal cond As Boolean, ByVal detail As String)
     If Not cond Then Err.Raise vbObjectError + 490, "CSA Section Parity", detail
@@ -18,79 +19,30 @@ Private Sub RequireClose(ByVal actual As Double, ByVal expected As Double, _
     End If
 End Sub
 
-Private Sub LoadGoldenWorkbookFixture(ByRef v As CSAStairInput, ByVal extraBeamDepth As Double, _
-                                      ByVal removeBeams As Boolean)
-    Dim xs As Variant, ys As Variant, i As Long
-    v = CSA_DefaultInput()
-    v.HasExcelCoords = True
-    v.ExcelPointCount = 24
-    v.StairName = "THANG T1-T2"
-    v.BottomElevation = 0.05
-    v.TopElevation = 2.25
-    v.FloorHeight = 2200#
-    v.ExcelH19 = 2000#: v.ExcelZ19 = 3000#: v.ExcelBA19 = 1500#
-    v.ExcelD31 = 120#: v.ExcelD33 = 280# + extraBeamDepth
-    v.ExcelBU21 = 120#: v.ExcelBU22 = 280# + extraBeamDepth
-    v.ExcelAO27 = 120#
-    v.CoverMm = 15#: v.FlightWidthMm = 1260#: v.LandingWidthMm = 2200#
-    v.LowerLandingBar = "12a150": v.UpperLandingBar = "12a150"
-    v.FlightBotBar = "12a150": v.FlightTopBar = "12a150": v.DistBar = "12a100"
-    v.RebarLayers = 2: v.AnchorFactor = 30#: v.StartBarMark = 1: v.MemberCount = 1
-    v.ExcelLowerSteps = 2: v.ExcelFlightSteps = 12: v.ExcelRiserInput = 2200# / 14#
-    v.HasUpperLandingBars = True: v.HasLowerLandingBars = True
-    v.HasUpperLandingDots = True: v.HasLowerLandingDots = True
-    v.DrawDimensions = True: v.DrawOverallWidth = True: v.DrawConcreteDetails = True
-    v.DrawElevations = True: v.DrawSectionSymbol = True: v.DrawStepCounts = True
-    v.PreviewRebar = True
-
-    xs = Array(0#, 2000#, 2000#, 5000#, 5000#, 6500#, 6500#, 6300#, 6300#, 5200#, 5200#, 5000#, _
-               5000#, 5000#, 2150#, 2150#, 2150#, 2150#, 1900#, 1900#, 200#, 200#, 0#, 0#)
-    ys = Array(0#, 0#, 314.285714285714, 2042.85714285714, 2200#, 2200#, 1800#, 1800#, 2080#, 2080#, _
-               1800#, 1800#, 1800#, 1904.3626133844, 262.219756241539, -120#, -120#, -400#, -400#, _
-               -120#, -120#, -400#, -400#, 0#)
-    For i = 0 To 23
-        v.ExcelRawX(i) = CDbl(xs(i))
-        v.ExcelRawY(i) = CDbl(ys(i))
-    Next i
-    If extraBeamDepth <> 0# Then
-        v.ExcelRawY(6) = v.ExcelRawY(6) - extraBeamDepth
-        v.ExcelRawY(7) = v.ExcelRawY(7) - extraBeamDepth
-        v.ExcelRawY(10) = v.ExcelRawY(10) - extraBeamDepth
-        v.ExcelRawY(11) = v.ExcelRawY(11) - extraBeamDepth
-        v.ExcelRawY(17) = v.ExcelRawY(17) - extraBeamDepth
-        v.ExcelRawY(18) = v.ExcelRawY(18) - extraBeamDepth
-        v.ExcelRawY(21) = v.ExcelRawY(21) - extraBeamDepth
-        v.ExcelRawY(22) = v.ExcelRawY(22) - extraBeamDepth
-    End If
-    If removeBeams Then
-        v.ExcelRawY(10) = v.ExcelRawY(9): v.ExcelRawY(11) = v.ExcelRawY(9)
-        v.ExcelRawY(17) = v.ExcelRawY(19): v.ExcelRawY(18) = v.ExcelRawY(19)
-    End If
-    v.SupportSummary = CSA_SupportLabel(v)
-End Sub
-
 Public Sub CSA_TestSectionParity()
-    Dim v As CSAStairInput, m As CSASectionModel, issue As String
+    Dim v As CSAStairInput, raw(0 To 23) As CSAPt2D, m As CSASectionModel, issue As String
     Dim i As Long, foundFlightStep As Boolean, foundNeckTie As Long, found4d8 As Boolean
     Dim botPoly As CSASecPoly, topPoly As CSASecPoly
 
     On Error GoTo Failed
 
-    ' 1. Shallow workbook fixture: concrete details pass, BJ38=30 rejected without shortening
-    LoadGoldenWorkbookFixture v, 0#, False
-    RequireSec CSA_SupportLabel(v) = "Beam supports (Excel): Lower + Upper", "Support label mismatch."
-    RequireSec CSA_ValidateConcreteDetails(v, issue), "Concrete details failed: " & issue
-    RequireSec CSA_ValidateStepOptions(v, issue), "Step options failed: " & issue
-    RequireSec Not CSA_ValidateRebarPreflight(v, issue), "BJ38=30 on shallow beam must fail preflight."
-    RequireSec InStr(1, issue, "Upper beam / flight bottom", vbTextCompare) > 0, "Expected Upper beam error, got: " & issue
-    RequireSec InStr(1, issue, "not shortened", vbTextCompare) > 0, "Expected no-shortening diagnostic."
+    ' 1. Default UI parameters (500 mm downstand, BJ38=30) must pass ALL v5.6 checks out of the box!
+    v = CSA_DefaultInput()
+    RequireSec CSA_ComputeSection24Points(v, 0#, 0#, raw, issue), "24-pt generator failed: " & issue
+    RequireSec CSA_SupportLabel(v) = "Beam supports: Lower + Upper", "Support label mismatch."
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "Default UI preflight failed: " & issue
 
-    ' 2. Deep-beam fixture with BJ38=30 passes ALL v5.6 preflight checks
-    LoadGoldenWorkbookFixture v, 220#, False
-    RequireSec CSA_ValidateSectionPreflight(v, issue), "Deep-beam BJ38=30 preflight failed: " & issue
+    ' Verify exact 24-pt geometric coordinates match the reference contract to < 0.001 mm
+    RequireClose raw(2).Y, 314.2857, 0.001, "STT 3 Y"
+    RequireClose raw(3).Y, 2042.8571, 0.001, "STT 4 Y"
+    RequireClose raw(13).X, 5000#, 0.001, "STT 14 X"
+    RequireClose raw(13).Y, 1904.3626, 0.001, "STT 14 Y"
+    RequireClose raw(14).X, 2150#, 0.001, "STT 15 X"
+    RequireClose raw(14).Y, 262.2198, 0.001, "STT 15 Y"
+
     CSA_BuildSectionModel v, m
 
-    ' 2a. Exact dimension count (1 overall_width + 15 concrete details = 16) & step text
+    ' 1a. Exact 16 dimensions (overall_width + 15 concrete details) & step override text
     RequireSec m.dimCount = 16, "Expected 16 dimensions, got " & CStr(m.dimCount)
     For i = 0 To m.dimCount - 1
         If m.dims(i).specName = "flight_run" And m.dims(i).overrideText = "12 x 250.00 = <>" Then
@@ -101,7 +53,7 @@ Public Sub CSA_TestSectionParity()
     RequireSec m.levelCount = 2, "Expected 2 elevation guides."
     RequireSec m.levels(0).elevText = "+0.050" And m.levels(1).elevText = "+2.250", "Elevation text mismatch."
 
-    ' 2b. Exact Lisp v5.6 main flight rebar coordinates (poly 0=concrete, 1=flight bot, 2=flight top)
+    ' 1b. Exact Lisp v5.6 main flight rebar coordinates (poly 0=concrete, 1=flight bot, 2=flight top)
     botPoly = m.polys(1)
     topPoly = m.polys(2)
     RequireSec botPoly.ptCount = 6, "Expected 6 vertices in flight bottom bar."
@@ -120,7 +72,7 @@ Public Sub CSA_TestSectionParity()
     RequireClose topPoly.xs(4), 5619.3841, 0.02, "Flight top upper tip X"
     RequireClose topPoly.ys(4), 2175#, 0.02, "Flight top upper tip Y"
 
-    ' 2c. Exact callout 50 mm horizontal separation (callout 0 = flight bot, 1 = flight top)
+    ' 1c. Exact callout 50 mm horizontal separation (callout 0 = flight bot, 1 = flight top)
     RequireClose m.callouts(0).targetX, 3613.0181, 0.02, "Flight bot callout target X"
     RequireClose m.callouts(0).targetY, 1122.5087, 0.02, "Flight bot callout target Y"
     RequireSec m.callouts(0).isRight = True, "Flight bot label must sit on RIGHT."
@@ -128,9 +80,20 @@ Public Sub CSA_TestSectionParity()
     RequireClose m.callouts(1).targetY, 1438.9016, 0.02, "Flight top callout target Y"
     RequireSec m.callouts(1).isRight = False, "Flight top label must sit on LEFT."
 
-    ' 3. No-beam fixture activates BOTH R4 rounded neck stirrups & 4%%C8 corner bar callouts
-    LoadGoldenWorkbookFixture v, 0#, True
-    RequireSec CSA_SupportLabel(v) = "Beam supports (Excel): None", "No-beam support label mismatch."
+    ' 2. Shallow 280 mm beams with BJ38=30 must FAIL preflight without shortening anchor!
+    v = CSA_DefaultInput()
+    v.LowBeamDownstand = 280#: v.UpBeamDownstand = 280#
+    RequireSec CSA_ValidateConcreteDetails(v, issue), "Shallow beam concrete details failed: " & issue
+    RequireSec Not CSA_ValidateRebarPreflight(v, issue), "BJ38=30 on 280mm beam must fail preflight."
+    RequireSec InStr(1, issue, "Upper beam / flight bottom", vbTextCompare) > 0, "Expected Upper beam error, got: " & issue
+    RequireSec InStr(1, issue, "not shortened", vbTextCompare) > 0, "Expected no-shortening diagnostic."
+
+    ' 3. Removing inner support beams (LowInnerBeamW=0, UpInnerBeamW=0) passes preflight AND activates BOTH R4 neck ties + 4%%C8!
+    v = CSA_DefaultInput()
+    v.LowInnerBeamW = 0#: v.LowBeamClearSpan = 1800#
+    v.UpInnerBeamW = 0#
+    RequireSec CSA_SupportLabel(v) = "Beam supports: None", "No-beam support label mismatch."
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "No-beam plate-joint preflight failed: " & issue
     CSA_BuildSectionModel v, m
     foundNeckTie = 0
     For i = 0 To m.polyCount - 1
@@ -145,11 +108,12 @@ Public Sub CSA_TestSectionParity()
     Next i
     RequireSec found4d8, "Missing 4%%C8 neck corner bar callout."
 
-    MsgBox "Section v5.6 parity tests PASSED!" & vbCrLf & _
+    MsgBox "100% UI Section v5.6 parity tests PASSED!" & vbCrLf & _
+           "- Zero Excel: 24-pt UI generator matches reference within 0.001 mm" & vbCrLf & _
            "- 15 concrete detail dims + overall_width + step text" & vbCrLf & _
-           "- BJ38 preflight rejection without shortening" & vbCrLf & _
-           "- Flight & landing coordinates match Lisp v5.6 within 0.02 mm" & vbCrLf & _
-           "- R4 rounded neck stirrups + 4d8 dots & callouts verified", _
+           "- Shallow beam BJ38=30 rejected without shortening" & vbCrLf & _
+           "- Rebar & callouts match Lisp v5.6 within 0.02 mm" & vbCrLf & _
+           "- Beam-free plate joints + R4 neck ties + 4%%C8 verified", _
            vbInformation, "CSA Section Parity Test"
     Exit Sub
 

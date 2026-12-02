@@ -9,10 +9,10 @@ Attribute VB_PredeclaredId = False
 Attribute VB_Exposed = False
 Option Explicit
 
-' Programmatic MSForms controller for frmCSAStair.
-' Builds all controls at runtime (zero binary .frx dependency) matching
-' docs/CSA-Stair-Drawing-UI-Mockup.png, with bilingual EN/VI toggle,
-' manual Plan & Rebar settings, and direct pick-point-and-draw workflow.
+' Programmatic MSForms controller for frmCSAStair (100% self-contained UI, zero Excel).
+' Builds all controls at runtime (zero binary .frx dependency) with 4 parameter tabs
+' (General, Beams, Rebar, Display & Plan), bilingual EN/VI toggle, live GDI 24-pt
+' structural preview, and direct pick-point-and-draw workflow.
 
 Private Const CLR_NAVY As Long = &H82491B       ' #1B4982
 Private Const CLR_FORM_BG As Long = &HF8F5F2    ' Light neutral canvas
@@ -29,6 +29,7 @@ Private Const REG_SECTION As String = "StairDrawing"
 Private mForm As Object
 Private mWatchers As Collection
 Private mUpdating As Boolean
+Private mLastL1 As Double
 
 ' Header & language selector
 Private lblTitle As MSForms.Label
@@ -38,76 +39,108 @@ Private lblParamsHdr As MSForms.Label
 Private lblPreviewHdr As MSForms.Label
 Private lblOptionsHdr As MSForms.Label
 
-' Caption labels (stored so ApplyLanguage updates everything live)
+' Tab 0: General (Identity, Elevations, Spans, Steps, Widths, CAD)
 Private lblStairName As MSForms.Label
-Private lblStairType As MSForms.Label
-Private lblWidth As MSForms.Label
-Private lblBottomElev As MSForms.Label
-Private lblTopElev As MSForms.Label
-Private lblRiser As MSForms.Label
-Private lblTread As MSForms.Label
-Private lblSlab As MSForms.Label
-Private lblScale As MSForms.Label
-Private lblFlight1 As MSForms.Label
-Private lblLanding As MSForms.Label
-Private lblUpperLanding As MSForms.Label
-Private lblWellGap As MSForms.Label
-Private lblSupportWidth As MSForms.Label
-Private lblDirection As MSForms.Label
 Private lblSectionMark As MSForms.Label
+Private lblStairType As MSForms.Label
+Private lblElevPair As MSForms.Label
+Private lblL1Span As MSForms.Label
+Private lblL2Span As MSForms.Label
+Private lblL3Span As MSForms.Label
+Private lblStepsPair As MSForms.Label
+Private lblWidthsPair As MSForms.Label
 Private lblDimStyle As MSForms.Label
-Private lblCover As MSForms.Label
-Private lblMainBar As MSForms.Label
-Private lblDistBar As MSForms.Label
-Private lblAnchorSym As MSForms.Label
-Private lblTitleHeight As MSForms.Label
-Private lblDimSpacing As MSForms.Label
-Private lblDotSize As MSForms.Label
-Private lblTickSize As MSForms.Label
-Private lblRebarLayers As MSForms.Label
-Private lblStartMark As MSForms.Label
-Private lblSupportSummary As MSForms.Label
+Private lblScale As MSForms.Label
 
-' Parameter controls - General tab (mockup 1:1)
 Private txtStairName As MSForms.TextBox
+Private txtSectionMark As MSForms.TextBox
 Private WithEvents cboStairType As MSForms.ComboBox
-Private txtWidth As MSForms.TextBox
 Private txtBottomElev As MSForms.TextBox
 Private txtTopElev As MSForms.TextBox
-Private txtRiser As MSForms.TextBox
-Private txtTread As MSForms.TextBox
-Private txtSlab As MSForms.TextBox
+Private txtLowerLandingLen As MSForms.TextBox
+Private txtFlightRunLen As MSForms.TextBox
+Private txtUpperLandingLen As MSForms.TextBox
+Private txtLowerSteps As MSForms.TextBox
+Private txtFlightSteps As MSForms.TextBox
+Private txtFlightWidth As MSForms.TextBox
+Private txtLandingWidth As MSForms.TextBox
+Private WithEvents cboDimStyle As MSForms.ComboBox
 Private WithEvents cboScale As MSForms.ComboBox
 
-' Parameter controls - Details & Rebar tab (manual plan + rebar inputs, no X/Y boxes)
-Private txtFlight1 As MSForms.TextBox
-Private txtFlight2 As MSForms.TextBox
-Private txtFlight3 As MSForms.TextBox
-Private txtLanding As MSForms.TextBox
-Private txtUpperLanding As MSForms.TextBox
-Private txtWellGap As MSForms.TextBox
-Private txtSupportWidth As MSForms.TextBox
-Private WithEvents cboDirection As MSForms.ComboBox
-Private txtSectionMark As MSForms.TextBox
-Private WithEvents cboDimStyle As MSForms.ComboBox
-Private txtCover As MSForms.TextBox
-Private txtMainBar As MSForms.TextBox
-Private txtDistBar As MSForms.TextBox
-Private txtAnchorFactor As MSForms.TextBox
-Private WithEvents cboBarSymbol As MSForms.ComboBox
+' Tab 1: Concrete & Support Beams (Slabs & 4 beams; 0 = no beam)
+Private lblIncSlab As MSForms.Label
+Private lblLandSlabs As MSForms.Label
+Private lblLowBeamHdr As MSForms.Label
+Private lblLowBeamW As MSForms.Label
+Private lblLowClear As MSForms.Label
+Private lblLowDown As MSForms.Label
+Private lblUpBeamHdr As MSForms.Label
+Private lblUpBeamW As MSForms.Label
+Private lblUpDown As MSForms.Label
+Private lblSupportSummary As MSForms.Label
 
-' Parameter controls - Section v5.6 tab (1:1 Lisp v5.6 presentation & detail toggles)
+Private txtInclinedSlab As MSForms.TextBox
+Private txtLowerSlab As MSForms.TextBox
+Private txtUpperSlab As MSForms.TextBox
+Private txtLowOuterBeamW As MSForms.TextBox
+Private txtLowInnerBeamW As MSForms.TextBox
+Private txtLowBeamClearSpan As MSForms.TextBox
+Private txtLowBeamDownstand As MSForms.TextBox
+Private txtUpInnerBeamW As MSForms.TextBox
+Private txtUpOuterBeamW As MSForms.TextBox
+Private txtUpBeamDownstand As MSForms.TextBox
+
+' Tab 2: Rebar Detailing (full v5.6 bar schedule & landing switches)
+Private lblCover As MSForms.Label
+Private lblFlightBotBar As MSForms.Label
+Private lblFlightTopBar As MSForms.Label
+Private lblLowLandBar As MSForms.Label
+Private lblUpLandBar As MSForms.Label
+Private lblDistBar As MSForms.Label
+Private lblLayerAnc As MSForms.Label
+Private lblMarkQty As MSForms.Label
+Private lblBarSym As MSForms.Label
+
+Private txtCover As MSForms.TextBox
+Private txtFlightBotBar As MSForms.TextBox
+Private txtFlightTopBar As MSForms.TextBox
+Private txtLowerLandingBar As MSForms.TextBox
+Private txtUpperLandingBar As MSForms.TextBox
+Private txtDistBar As MSForms.TextBox
+Private WithEvents cboRebarLayers As MSForms.ComboBox
+Private txtAnchorFactor As MSForms.TextBox
+Private txtStartBarMark As MSForms.TextBox
+Private txtMemberCount As MSForms.TextBox
+Private WithEvents cboBarSymbol As MSForms.ComboBox
+Private WithEvents chkUpperLandBars As MSForms.CheckBox
+Private WithEvents chkLowerLandBars As MSForms.CheckBox
+Private WithEvents chkUpperLandDots As MSForms.CheckBox
+Private WithEvents chkLowerLandDots As MSForms.CheckBox
+
+' Tab 3: Display Options & Plan View Parameters
+Private lblTitleGap As MSForms.Label
+Private lblDotTick As MSForms.Label
+Private lblPlanHdr As MSForms.Label
+Private lblFlights123 As MSForms.Label
+Private lblPlanTreadLand As MSForms.Label
+Private lblPlanGapDir As MSForms.Label
+
 Private txtTitleHeight As MSForms.TextBox
 Private txtDimSpacing As MSForms.TextBox
 Private txtDotBlankSize As MSForms.TextBox
 Private txtTickSize As MSForms.TextBox
-Private WithEvents cboRebarLayers As MSForms.ComboBox
-Private txtStartBarMark As MSForms.TextBox
 Private WithEvents chkOverallWidth As MSForms.CheckBox
 Private WithEvents chkConcreteDetails As MSForms.CheckBox
 Private WithEvents chkElevations As MSForms.CheckBox
 Private WithEvents chkSectionSymbol As MSForms.CheckBox
 Private WithEvents chkStepCounts As MSForms.CheckBox
+Private txtFlight1 As MSForms.TextBox
+Private txtFlight2 As MSForms.TextBox
+Private txtFlight3 As MSForms.TextBox
+Private txtTread As MSForms.TextBox
+Private txtLanding As MSForms.TextBox
+Private txtWellGap As MSForms.TextBox
+Private WithEvents cboDirection As MSForms.ComboBox
 
 ' Preview & status controls
 Private WithEvents mpgParams As MSForms.MultiPage
@@ -118,14 +151,13 @@ Private imgPlanPreview As MSForms.Image
 Private lblSummary As MSForms.Label
 Private lblStatus As MSForms.Label
 
-' Options controls
+' Bottom master options
 Private WithEvents chkDimensions As MSForms.CheckBox
 Private WithEvents chkRebar As MSForms.CheckBox
 Private WithEvents chkCreateLayers As MSForms.CheckBox
-Private WithEvents chkOpenExcel As MSForms.CheckBox
 
-' Action buttons
-Private WithEvents cmdLoadExcel As MSForms.CommandButton
+' Bottom action buttons (100% UI workflow, no Excel button)
+Private WithEvents cmdResetDefaults As MSForms.CommandButton
 Private WithEvents cmdPreview As MSForms.CommandButton
 Private WithEvents cmdDrawSection As MSForms.CommandButton
 Private WithEvents cmdDrawPlan As MSForms.CommandButton
@@ -140,6 +172,7 @@ Public Sub Attach(ByVal form As Object)
     BuildLayout
     LoadCadDimStyles
     LoadSavedPreferences gCSAStair
+    mLastL1 = gCSAStair.LowerLandingLen
     ApplyLanguage
     WriteForm gCSAStair
     mUpdating = False
@@ -165,18 +198,18 @@ Private Sub BuildLayout()
     Dim hdr As MSForms.Frame
     Dim leftPanel As MSForms.Frame, rightPanel As MSForms.Frame, optPanel As MSForms.Frame
     Dim lblAuthor As MSForms.Label
-    Dim pageGen As Object, pagePlan As Object, pageSec As Object
+    Dim pageGen As Object, pageBeam As Object, pageRebar As Object, pageDisp As Object
     Dim rowY As Double, rowStep As Double
 
     mForm.Caption = "Stair Drawing  |  CSA Tools"
-    mForm.Width = 768
-    mForm.Height = 548
+    mForm.Width = 804
+    mForm.Height = 562
     mForm.BackColor = CLR_FORM_BG
     mForm.Font.Name = "Segoe UI"
     mForm.Font.Size = 9
 
     ' --- Header Bar ---
-    Set hdr = AddFrame(mForm, "fraHeader", 0, 0, 764, 52, CLR_CARD_BG)
+    Set hdr = AddFrame(mForm, "fraHeader", 0, 0, 798, 52, CLR_CARD_BG)
     Set imgLogo = hdr.Controls.Add("Forms.Image.1", "imgLogo", True)
     imgLogo.Left = 12: imgLogo.Top = 8: imgLogo.Width = 36: imgLogo.Height = 36
     imgLogo.BorderStyle = 0
@@ -186,169 +219,206 @@ Private Sub BuildLayout()
     Set imgLogo.Picture = CSA_RenderStairIconBitmap(CSA_FormPointsToPixels(36#), CSA_FormPointsToPixels(36#))
     On Error GoTo 0
 
-    Set lblTitle = AddLabel(hdr, "lblTitle", "Stair Drawing", 56, 6, 280, 24, 15, True, CLR_NAVY)
-    Set lblSubTitle = AddLabel(hdr, "lblSubTitle", "CSA TOOLS  |  STAIR DRAWING", 56, 30, 280, 14, 8, False, CLR_TEXT_MUTED)
+    Set lblTitle = AddLabel(hdr, "lblTitle", "Stair Drawing", 56, 6, 300, 24, 15, True, CLR_NAVY)
+    Set lblSubTitle = AddLabel(hdr, "lblSubTitle", "CSA TOOLS  |  STAIR DRAWING", 56, 30, 300, 14, 8, False, CLR_TEXT_MUTED)
 
-    ' Language selector (English / Tieng Viet)
     Set cboLanguage = hdr.Controls.Add("Forms.ComboBox.1", "cboLanguage", True)
-    cboLanguage.Left = 510: cboLanguage.Top = 15: cboLanguage.Width = 104: cboLanguage.Height = 20
+    cboLanguage.Left = 542: cboLanguage.Top = 15: cboLanguage.Width = 106: cboLanguage.Height = 20
     cboLanguage.Font.Name = "Segoe UI": cboLanguage.Font.Size = 8.5
     cboLanguage.Style = 2 ' fmStyleDropDownList
     cboLanguage.AddItem CSA_Tr("EN_NAME")
     cboLanguage.AddItem CSA_Tr("VI_NAME")
     cboLanguage.ListIndex = IIf(CSA_CurrentLang() = CSA_LANG_VI, 1, 0)
 
-    Set lblAuthor = AddLabel(hdr, "lblAuthor", "Author: CoAnTran", 622, 18, 128, 16, 9, True, CLR_NAVY)
+    Set lblAuthor = AddLabel(hdr, "lblAuthor", "Author: CoAnTran", 656, 18, 128, 16, 9, True, CLR_NAVY)
     lblAuthor.Font.Italic = True
     lblAuthor.TextAlign = 3 ' fmTextAlignRight
 
-    ' --- Left Panel: Stair Parameters ---
-    Set leftPanel = AddFrame(mForm, "fraParameters", 10, 58, 256, 366, CLR_CARD_BG)
-    Set lblParamsHdr = AddSectionBanner(leftPanel, "lblParamsHdr", "  Stair Parameters", 254)
+    ' --- Left Panel: 4-Tab Complete Parameter Setup ---
+    Set leftPanel = AddFrame(mForm, "fraParameters", 10, 58, 286, 382, CLR_CARD_BG)
+    Set lblParamsHdr = AddSectionBanner(leftPanel, "lblParamsHdr", "  Stair Parameters", 284)
 
     Set mpgParams = leftPanel.Controls.Add("Forms.MultiPage.1", "mpgParams", True)
-    mpgParams.Left = 4: mpgParams.Top = 24: mpgParams.Width = 246: mpgParams.Height = 336
+    mpgParams.Left = 4: mpgParams.Top = 24: mpgParams.Width = 276: mpgParams.Height = 352
     mpgParams.Font.Name = "Segoe UI": mpgParams.Font.Size = 8.5
 
-    ' Page 0: General parameters (matching mockup 1:1)
+    ' Tab 0: General (Identity, Elevations, Spans, Steps, Widths, DimStyle & Scale)
     Set pageGen = mpgParams.Pages(0)
-    rowY = 10: rowStep = 31
-    Set txtStairName = AddLabeledText(pageGen, "Stair Name:", "txtStairName", rowY, 96, 134, "", "name", lblStairName)
+    rowY = 8: rowStep = 27
+    Set txtStairName = AddLabeledText(pageGen, "Stair Name:", "txtStairName", rowY, 118, 144, "name", lblStairName)
     rowY = rowY + rowStep
-    Set cboStairType = AddLabeledCombo(pageGen, "Stair Type:", "cboStairType", rowY, 96, 134, lblStairType)
+    Set txtSectionMark = AddLabeledText(pageGen, "Section Mark:", "txtSectionMark", rowY, 118, 144, "mark", lblSectionMark)
     rowY = rowY + rowStep
-    Set txtWidth = AddLabeledText(pageGen, "Width (mm):", "txtWidth", rowY, 96, 134, "", "width", lblWidth)
+    Set cboStairType = AddLabeledCombo(pageGen, "Stair Type:", "cboStairType", rowY, 118, 144, lblStairType)
     rowY = rowY + rowStep
-    Set txtBottomElev = AddLabeledText(pageGen, "Bottom Elev.:", "txtBottomElev", rowY, 96, 114, "m", "elev", lblBottomElev)
+    Set txtBottomElev = AddLabeledText(pageGen, "Bot / Top Elev (m):", "txtBottomElev", rowY, 118, 68, "elev", lblElevPair)
+    Set txtTopElev = AddSmallText(pageGen, "txtTopElev", 192, rowY, 70, "elev")
     rowY = rowY + rowStep
-    Set txtTopElev = AddLabeledText(pageGen, "Top Elev.:", "txtTopElev", rowY, 96, 114, "m", "elev", lblTopElev)
+    Set txtLowerLandingLen = AddLabeledText(pageGen, "Lower Land. L1:", "txtLowerLandingLen", rowY, 118, 144, "l1", lblL1Span)
     rowY = rowY + rowStep
-    Set txtRiser = AddLabeledText(pageGen, "Riser (mm):", "txtRiser", rowY, 96, 134, "", "riser", lblRiser)
+    Set txtFlightRunLen = AddLabeledText(pageGen, "Flight Run L2:", "txtFlightRunLen", rowY, 118, 144, "l2", lblL2Span)
     rowY = rowY + rowStep
-    Set txtTread = AddLabeledText(pageGen, "Tread (mm):", "txtTread", rowY, 96, 134, "", "tread", lblTread)
+    Set txtUpperLandingLen = AddLabeledText(pageGen, "Upper Land. L3:", "txtUpperLandingLen", rowY, 118, 144, "l3", lblL3Span)
     rowY = rowY + rowStep
-    Set txtSlab = AddLabeledText(pageGen, "Slab Thick. (mm):", "txtSlab", rowY, 96, 134, "", "slab", lblSlab)
+    Set txtLowerSteps = AddLabeledText(pageGen, "Neck / Flight Steps:", "txtLowerSteps", rowY, 118, 68, "steps", lblStepsPair)
+    Set txtFlightSteps = AddSmallText(pageGen, "txtFlightSteps", 192, rowY, 70, "steps")
     rowY = rowY + rowStep
-    Set cboScale = AddLabeledCombo(pageGen, "Scale:", "cboScale", rowY, 96, 134, lblScale)
+    Set txtFlightWidth = AddLabeledText(pageGen, "Flight / Land. W:", "txtFlightWidth", rowY, 118, 68, "width", lblWidthsPair)
+    Set txtLandingWidth = AddSmallText(pageGen, "txtLandingWidth", 192, rowY, 70, "width")
+    rowY = rowY + rowStep
+    Set cboDimStyle = AddLabeledCombo(pageGen, "DimStyle:", "cboDimStyle", rowY, 118, 144, lblDimStyle)
+    rowY = rowY + rowStep
+    Set cboScale = AddLabeledCombo(pageGen, "Scale:", "cboScale", rowY, 118, 144, lblScale)
     cboScale.AddItem "1:25"
     cboScale.AddItem "1:50"
     cboScale.AddItem "1:75"
     cboScale.AddItem "1:100"
 
-    ' Page 1: Manual Plan View & Rebar settings (direct viewport pick replaces X/Y boxes)
-    Set pagePlan = mpgParams.Pages(1)
-    rowY = 8: rowStep = 25
-    ' Compact 3-flight riser counts on one row
-    Set txtFlight1 = AddLabeledText(pagePlan, "Flights 1/2/3:", "txtFlight1", rowY, 102, 38, "", "flight", lblFlight1)
-    Set txtFlight2 = AddSmallText(pagePlan, "txtFlight2", 144, rowY, 38, "flight")
-    Set txtFlight3 = AddSmallText(pagePlan, "txtFlight3", 186, rowY, 44, "flight")
+    ' Tab 1: Concrete Slabs & Support Beams (0 = no beam)
+    Set pageBeam = mpgParams.Pages(1)
+    rowY = 8: rowStep = 26
+    Set txtInclinedSlab = AddLabeledText(pageBeam, "Inclined Slab (mm):", "txtInclinedSlab", rowY, 126, 136, "slab", lblIncSlab)
     rowY = rowY + rowStep
-    Set txtLanding = AddLabeledText(pagePlan, "Mid Landing (mm):", "txtLanding", rowY, 108, 122, "", "plan", lblLanding)
-    rowY = rowY + rowStep
-    Set txtUpperLanding = AddLabeledText(pagePlan, "Upper Landing:", "txtUpperLanding", rowY, 108, 122, "", "plan", lblUpperLanding)
-    rowY = rowY + rowStep
-    Set txtWellGap = AddLabeledText(pagePlan, "Well Gap (mm):", "txtWellGap", rowY, 108, 122, "", "plan", lblWellGap)
-    rowY = rowY + rowStep
-    Set txtSupportWidth = AddLabeledText(pagePlan, "Support Width:", "txtSupportWidth", rowY, 108, 122, "", "plan", lblSupportWidth)
-    rowY = rowY + rowStep
-    Set cboDirection = AddLabeledCombo(pagePlan, "Start Direction:", "cboDirection", rowY, 108, 122, lblDirection)
-    cboDirection.AddItem "UP"
-    cboDirection.AddItem "DN"
-    rowY = rowY + rowStep
-    Set txtSectionMark = AddLabeledText(pagePlan, "Section Mark:", "txtSectionMark", rowY, 108, 122, "", "mark", lblSectionMark)
-    rowY = rowY + rowStep
-    Set cboDimStyle = AddLabeledCombo(pagePlan, "DimStyle:", "cboDimStyle", rowY, 108, 122, lblDimStyle)
-    rowY = rowY + rowStep
-    Set txtCover = AddLabeledText(pagePlan, "Cover (mm):", "txtCover", rowY, 108, 122, "", "rebar", lblCover)
-    rowY = rowY + rowStep
-    Set txtMainBar = AddLabeledText(pagePlan, "Main Rebar:", "txtMainBar", rowY, 108, 122, "", "rebar", lblMainBar)
-    rowY = rowY + rowStep
-    Set txtDistBar = AddLabeledText(pagePlan, "Dist. Rebar:", "txtDistBar", rowY, 108, 122, "", "rebar", lblDistBar)
-    rowY = rowY + rowStep
-    Set txtAnchorFactor = AddLabeledText(pagePlan, "Anchor / Sym:", "txtAnchorFactor", rowY, 108, 54, "", "rebar", lblAnchorSym)
-    Set cboBarSymbol = pagePlan.Controls.Add("Forms.ComboBox.1", "cboBarSymbol", True)
-    cboBarSymbol.Left = 166: cboBarSymbol.Top = rowY: cboBarSymbol.Width = 64: cboBarSymbol.Height = 19
-    cboBarSymbol.Font.Name = "Segoe UI": cboBarSymbol.Font.Size = 8.5
-    cboBarSymbol.Style = 2
-    cboBarSymbol.AddItem "%%C"
-    cboBarSymbol.AddItem "T"
-
-    ' Page 2: Section v5.6 detailing options (1:1 Lisp v5.6 parity)
-    Set pageSec = mpgParams.Pages.Add("pagSection", "Section")
-    rowY = 8: rowStep = 24
-    Set txtTitleHeight = AddLabeledText(pageSec, "Title Height (mm):", "txtTitleHeight", rowY, 120, 110, "", "secopt", lblTitleHeight)
-    rowY = rowY + rowStep
-    Set txtDimSpacing = AddLabeledText(pageSec, "Dim Spacing (mm):", "txtDimSpacing", rowY, 120, 110, "", "secopt", lblDimSpacing)
-    rowY = rowY + rowStep
-    Set txtDotBlankSize = AddLabeledText(pageSec, "Dot Blank (mm):", "txtDotBlankSize", rowY, 120, 110, "", "secopt", lblDotSize)
-    rowY = rowY + rowStep
-    Set txtTickSize = AddLabeledText(pageSec, "Arch Tick (mm):", "txtTickSize", rowY, 120, 110, "", "secopt", lblTickSize)
-    rowY = rowY + rowStep
-    Set cboRebarLayers = AddLabeledCombo(pageSec, "Rebar Layers:", "cboRebarLayers", rowY, 120, 110, lblRebarLayers)
-    cboRebarLayers.AddItem "1"
-    cboRebarLayers.AddItem "2"
-    rowY = rowY + rowStep
-    Set txtStartBarMark = AddLabeledText(pageSec, "Start Mark:", "txtStartBarMark", rowY, 120, 110, "", "secopt", lblStartMark)
-    rowY = rowY + rowStep + 2
-    Set chkOverallWidth = AddCheck(pageSec, "chkOverallWidth", "Overall width", 6, rowY, 224)
+    Set txtLowerSlab = AddLabeledText(pageBeam, "Low / Up Slab:", "txtLowerSlab", rowY, 126, 65, "slab", lblLandSlabs)
+    Set txtUpperSlab = AddSmallText(pageBeam, "txtUpperSlab", 197, rowY, 65, "slab")
+    rowY = rowY + rowStep + 4
+    Set lblLowBeamHdr = AddLabel(pageBeam, "lblLowBeamHdr", "Lower Landing Beams (0 = none)", 4, rowY, 258, 16, 8.5, True, CLR_NAVY)
     rowY = rowY + 20
-    Set chkConcreteDetails = AddCheck(pageSec, "chkConcreteDetails", "Concrete details (15 dims)", 6, rowY, 224)
+    Set txtLowOuterBeamW = AddLabeledText(pageBeam, "Outer / Inner W:", "txtLowOuterBeamW", rowY, 126, 65, "beam", lblLowBeamW)
+    Set txtLowInnerBeamW = AddSmallText(pageBeam, "txtLowInnerBeamW", 197, rowY, 65, "beam")
+    rowY = rowY + rowStep
+    Set txtLowBeamClearSpan = AddLabeledText(pageBeam, "Lower Clear Span:", "txtLowBeamClearSpan", rowY, 126, 136, "beam", lblLowClear)
+    rowY = rowY + rowStep
+    Set txtLowBeamDownstand = AddLabeledText(pageBeam, "Lower Downstand:", "txtLowBeamDownstand", rowY, 126, 136, "beam", lblLowDown)
+    rowY = rowY + rowStep + 4
+    Set lblUpBeamHdr = AddLabel(pageBeam, "lblUpBeamHdr", "Upper Landing Beams (0 = none)", 4, rowY, 258, 16, 8.5, True, CLR_NAVY)
     rowY = rowY + 20
-    Set chkElevations = AddCheck(pageSec, "chkElevations", "Elevations (Cao do)", 6, rowY, 224)
-    rowY = rowY + 20
-    Set chkSectionSymbol = AddCheck(pageSec, "chkSectionSymbol", "Section symbol (Daucat)", 6, rowY, 224)
-    rowY = rowY + 20
-    Set chkStepCounts = AddCheck(pageSec, "chkStepCounts", "Step count x tread", 6, rowY, 224)
-    rowY = rowY + 22
-    Set lblSupportSummary = AddLabel(pageSec, "lblSupportSummary", "Beam supports: Parametric", 6, rowY, 226, 36, 8, False, CLR_NAVY)
+    Set txtUpInnerBeamW = AddLabeledText(pageBeam, "Inner / Outer W:", "txtUpInnerBeamW", rowY, 126, 65, "beam", lblUpBeamW)
+    Set txtUpOuterBeamW = AddSmallText(pageBeam, "txtUpOuterBeamW", 197, rowY, 65, "beam")
+    rowY = rowY + rowStep
+    Set txtUpBeamDownstand = AddLabeledText(pageBeam, "Upper Downstand:", "txtUpBeamDownstand", rowY, 126, 136, "beam", lblUpDown)
+    rowY = rowY + rowStep + 8
+    Set lblSupportSummary = AddLabel(pageBeam, "lblSupportSummary", "Beam supports: Lower + Upper", 4, rowY, 258, 44, 8, False, CLR_NAVY)
+    lblSupportSummary.BackStyle = 1
+    lblSupportSummary.BackColor = CLR_SUMMARY_BG
     lblSupportSummary.WordWrap = True
 
-    ' --- Right Panel: Preview ---
-    Set rightPanel = AddFrame(mForm, "fraPreview", 274, 58, 480, 366, CLR_CARD_BG)
-    Set lblPreviewHdr = AddSectionBanner(rightPanel, "lblPreviewHdr", "  Preview", 478)
+    ' Tab 2: Rebar Detailing (100% UI configuration of all bar schedules & switches)
+    Set pageRebar = mpgParams.Pages.Add("pagRebar", "Rebar")
+    rowY = 6: rowStep = 24
+    Set txtCover = AddLabeledText(pageRebar, "Cover (mm):", "txtCover", rowY, 118, 144, "rebar", lblCover)
+    rowY = rowY + rowStep
+    Set txtFlightBotBar = AddLabeledText(pageRebar, "Flight Bot Bar:", "txtFlightBotBar", rowY, 118, 144, "rebar", lblFlightBotBar)
+    rowY = rowY + rowStep
+    Set txtFlightTopBar = AddLabeledText(pageRebar, "Flight Top Bar:", "txtFlightTopBar", rowY, 118, 144, "rebar", lblFlightTopBar)
+    rowY = rowY + rowStep
+    Set txtLowerLandingBar = AddLabeledText(pageRebar, "Lower Land. Bar:", "txtLowerLandingBar", rowY, 118, 144, "rebar", lblLowLandBar)
+    rowY = rowY + rowStep
+    Set txtUpperLandingBar = AddLabeledText(pageRebar, "Upper Land. Bar:", "txtUpperLandingBar", rowY, 118, 144, "rebar", lblUpLandBar)
+    rowY = rowY + rowStep
+    Set txtDistBar = AddLabeledText(pageRebar, "Dist. Rebar:", "txtDistBar", rowY, 118, 144, "rebar", lblDistBar)
+    rowY = rowY + rowStep
+    Set cboRebarLayers = AddLabeledCombo(pageRebar, "Layers / Anchor (d):", "cboRebarLayers", rowY, 118, 68, lblLayerAnc)
+    cboRebarLayers.AddItem "1"
+    cboRebarLayers.AddItem "2"
+    Set txtAnchorFactor = AddSmallText(pageRebar, "txtAnchorFactor", 192, rowY, 70, "rebar")
+    rowY = rowY + rowStep
+    Set txtStartBarMark = AddLabeledText(pageRebar, "Start Mark / Qty:", "txtStartBarMark", rowY, 118, 68, "rebar", lblMarkQty)
+    Set txtMemberCount = AddSmallText(pageRebar, "txtMemberCount", 192, rowY, 70, "rebar")
+    rowY = rowY + rowStep
+    Set cboBarSymbol = AddLabeledCombo(pageRebar, "Bar Symbol:", "cboBarSymbol", rowY, 118, 144, lblBarSym)
+    cboBarSymbol.AddItem "%%C"
+    cboBarSymbol.AddItem "T"
+    rowY = rowY + rowStep + 2
+    Set chkUpperLandBars = AddCheck(pageRebar, "chkUpperLandBars", "Upper landing main bars", 6, rowY, 256)
+    rowY = rowY + 20
+    Set chkLowerLandBars = AddCheck(pageRebar, "chkLowerLandBars", "Lower landing main bars", 6, rowY, 256)
+    rowY = rowY + 20
+    Set chkUpperLandDots = AddCheck(pageRebar, "chkUpperLandDots", "Upper landing transverse dots", 6, rowY, 256)
+    rowY = rowY + 20
+    Set chkLowerLandDots = AddCheck(pageRebar, "chkLowerLandDots", "Lower landing transverse dots", 6, rowY, 256)
+
+    ' Tab 3: Display & Plan View Options
+    Set pageDisp = mpgParams.Pages.Add("pagDisplay", "Display")
+    rowY = 8: rowStep = 25
+    Set txtTitleHeight = AddLabeledText(pageDisp, "Title / Dim Gap:", "txtTitleHeight", rowY, 118, 68, "disp", lblTitleGap)
+    Set txtDimSpacing = AddSmallText(pageDisp, "txtDimSpacing", 192, rowY, 70, "disp")
+    rowY = rowY + rowStep
+    Set txtDotBlankSize = AddLabeledText(pageDisp, "Dot / Tick (mm):", "txtDotBlankSize", rowY, 118, 68, "disp", lblDotTick)
+    Set txtTickSize = AddSmallText(pageDisp, "txtTickSize", 192, rowY, 70, "disp")
+    rowY = rowY + rowStep + 2
+    Set chkOverallWidth = AddCheck(pageDisp, "chkOverallWidth", "Overall width dimension", 6, rowY, 256)
+    rowY = rowY + 20
+    Set chkConcreteDetails = AddCheck(pageDisp, "chkConcreteDetails", "Concrete details (15 dims)", 6, rowY, 256)
+    rowY = rowY + 20
+    Set chkElevations = AddCheck(pageDisp, "chkElevations", "Elevations (Cao do)", 6, rowY, 256)
+    rowY = rowY + 20
+    Set chkSectionSymbol = AddCheck(pageDisp, "chkSectionSymbol", "Section symbol (Daucat)", 6, rowY, 256)
+    rowY = rowY + 20
+    Set chkStepCounts = AddCheck(pageDisp, "chkStepCounts", "Step count x tread", 6, rowY, 256)
+    rowY = rowY + 28
+    Set lblPlanHdr = AddLabel(pageDisp, "lblPlanHdr", "Plan View Parameters", 4, rowY, 258, 16, 8.5, True, CLR_NAVY)
+    rowY = rowY + 20
+    Set txtFlight1 = AddLabeledText(pageDisp, "Flights 1 / 2 / 3:", "txtFlight1", rowY, 118, 44, "plan", lblFlights123)
+    Set txtFlight2 = AddSmallText(pageDisp, "txtFlight2", 168, rowY, 44, "plan")
+    Set txtFlight3 = AddSmallText(pageDisp, "txtFlight3", 218, rowY, 44, "plan")
+    rowY = rowY + rowStep
+    Set txtTread = AddLabeledText(pageDisp, "Tread / Mid Land.:", "txtTread", rowY, 118, 68, "plan", lblPlanTreadLand)
+    Set txtLanding = AddSmallText(pageDisp, "txtLanding", 192, rowY, 70, "plan")
+    rowY = rowY + rowStep
+    Set txtWellGap = AddLabeledText(pageDisp, "Well Gap / Dir.:", "txtWellGap", rowY, 118, 68, "plan", lblPlanGapDir)
+    Set cboDirection = pageDisp.Controls.Add("Forms.ComboBox.1", "cboDirection", True)
+    cboDirection.Left = 192: cboDirection.Top = rowY: cboDirection.Width = 70: cboDirection.Height = 19
+    cboDirection.Font.Name = "Segoe UI": cboDirection.Font.Size = 8.5
+    cboDirection.Style = 2
+    cboDirection.AddItem "UP"
+    cboDirection.AddItem "DN"
+
+    ' --- Right Panel: Live Preview ---
+    Set rightPanel = AddFrame(mForm, "fraPreview", 304, 58, 484, 382, CLR_CARD_BG)
+    Set lblPreviewHdr = AddSectionBanner(rightPanel, "lblPreviewHdr", "  Preview", 482)
 
     Set mpgPreview = rightPanel.Controls.Add("Forms.MultiPage.1", "mpgPreview", True)
-    mpgPreview.Left = 6: mpgPreview.Top = 24: mpgPreview.Width = 466: mpgPreview.Height = 294
+    mpgPreview.Left = 6: mpgPreview.Top = 24: mpgPreview.Width = 470: mpgPreview.Height = 310
     mpgPreview.Font.Name = "Segoe UI": mpgPreview.Font.Size = 9
 
     Set imgSectionPreview = mpgPreview.Pages(0).Controls.Add("Forms.Image.1", "imgSectionPreview", True)
     imgSectionPreview.Left = 4: imgSectionPreview.Top = 4
-    imgSectionPreview.Width = 450: imgSectionPreview.Height = 260
+    imgSectionPreview.Width = 454: imgSectionPreview.Height = 276
     imgSectionPreview.BorderStyle = 0
     imgSectionPreview.BackColor = CLR_CARD_BG
     imgSectionPreview.PictureSizeMode = 0
 
     Set imgPlanPreview = mpgPreview.Pages(1).Controls.Add("Forms.Image.1", "imgPlanPreview", True)
     imgPlanPreview.Left = 4: imgPlanPreview.Top = 4
-    imgPlanPreview.Width = 450: imgPlanPreview.Height = 260
+    imgPlanPreview.Width = 454: imgPlanPreview.Height = 276
     imgPlanPreview.BorderStyle = 0
     imgPlanPreview.BackColor = CLR_CARD_BG
     imgPlanPreview.PictureSizeMode = 0
 
-    Set lblSummary = AddLabel(rightPanel, "lblSummary", "", 6, 322, 466, 20, 8.5, True, CLR_NAVY)
+    Set lblSummary = AddLabel(rightPanel, "lblSummary", "", 6, 338, 470, 20, 8.5, True, CLR_NAVY)
     lblSummary.BackStyle = 1 ' fmBackStyleOpaque
     lblSummary.BackColor = CLR_SUMMARY_BG
     lblSummary.TextAlign = 2 ' fmTextAlignCenter
 
-    Set lblStatus = AddLabel(rightPanel, "lblStatus", "Ready", 8, 345, 462, 16, 8, False, CLR_TEXT_MUTED)
+    Set lblStatus = AddLabel(rightPanel, "lblStatus", "Ready", 8, 360, 466, 18, 8, False, CLR_TEXT_MUTED)
 
-    ' --- Bottom Panel: Options ---
-    Set optPanel = AddFrame(mForm, "fraOptions", 10, 430, 744, 46, CLR_CARD_BG)
-    Set lblOptionsHdr = AddSectionBanner(optPanel, "lblOptionsHdr", "  Options", 742)
+    ' --- Bottom Panel: Master Options (Zero Excel) ---
+    Set optPanel = AddFrame(mForm, "fraOptions", 10, 446, 778, 44, CLR_CARD_BG)
+    Set lblOptionsHdr = AddSectionBanner(optPanel, "lblOptionsHdr", "  Options", 776)
 
-    Set chkDimensions = AddCheck(optPanel, "chkDimensions", "Draw Dimensions", 14, 24, 155)
-    Set chkRebar = AddCheck(optPanel, "chkRebar", "Draw Reinforcement", 190, 24, 165)
-    Set chkCreateLayers = AddCheck(optPanel, "chkCreateLayers", "Create CSA Layers", 385, 24, 150)
-    Set chkOpenExcel = AddCheck(optPanel, "chkOpenExcel", "Open Excel", 560, 24, 145)
+    Set chkDimensions = AddCheck(optPanel, "chkDimensions", "Draw Dimensions", 14, 23, 185)
+    Set chkRebar = AddCheck(optPanel, "chkRebar", "Draw Reinforcement", 240, 23, 195)
+    Set chkCreateLayers = AddCheck(optPanel, "chkCreateLayers", "Create CSA Layers", 480, 23, 195)
 
     ' --- Bottom Action Buttons ---
-    Set cmdLoadExcel = AddButton(mForm, "cmdLoadExcel", "Load Excel", 10, 484, 117, 28, CLR_SUMMARY_BG)
-    Set cmdPreview = AddButton(mForm, "cmdPreview", "Preview", 135, 484, 118, 28, CLR_ACCENT_BTN)
+    Set cmdResetDefaults = AddButton(mForm, "cmdResetDefaults", "Defaults", 10, 498, 122, 28, CLR_SUMMARY_BG)
+    Set cmdPreview = AddButton(mForm, "cmdPreview", "Preview", 141, 498, 123, 28, CLR_ACCENT_BTN)
     cmdPreview.Font.Bold = True
-    Set cmdDrawSection = AddButton(mForm, "cmdDrawSection", "Draw Section", 261, 484, 118, 28, CLR_SUMMARY_BG)
-    Set cmdDrawPlan = AddButton(mForm, "cmdDrawPlan", "Draw Plan", 387, 484, 118, 28, CLR_SUMMARY_BG)
-    Set cmdClear = AddButton(mForm, "cmdClear", "Clear", 513, 484, 115, 28, CLR_SUMMARY_BG)
-    Set cmdCancel = AddButton(mForm, "cmdCancel", "Cancel", 636, 484, 118, 28, CLR_SUMMARY_BG)
+    Set cmdDrawSection = AddButton(mForm, "cmdDrawSection", "Draw Section", 273, 498, 123, 28, CLR_SUMMARY_BG)
+    Set cmdDrawPlan = AddButton(mForm, "cmdDrawPlan", "Draw Plan", 405, 498, 123, 28, CLR_SUMMARY_BG)
+    Set cmdClear = AddButton(mForm, "cmdClear", "Clear", 537, 498, 121, 28, CLR_SUMMARY_BG)
+    Set cmdCancel = AddButton(mForm, "cmdCancel", "Cancel", 667, 498, 121, 28, CLR_SUMMARY_BG)
 End Sub
 
 Private Sub ApplyLanguage()
@@ -363,52 +433,65 @@ Private Sub ApplyLanguage()
     lblOptionsHdr.Caption = CSA_Tr("HDR_OPTIONS")
 
     mpgParams.Pages(0).Caption = CSA_Tr("TAB_GENERAL")
-    mpgParams.Pages(1).Caption = CSA_Tr("TAB_PLAN_CAD")
-    mpgParams.Pages(2).Caption = CSA_Tr("TAB_SEC_OPT")
+    mpgParams.Pages(1).Caption = CSA_Tr("TAB_BEAMS")
+    mpgParams.Pages(2).Caption = CSA_Tr("TAB_REBAR")
+    mpgParams.Pages(3).Caption = CSA_Tr("TAB_DISPLAY")
     mpgPreview.Pages(0).Caption = CSA_Tr("TAB_SECTION")
     mpgPreview.Pages(1).Caption = CSA_Tr("TAB_PLAN")
 
     lblStairName.Caption = CSA_Tr("STAIR_NAME")
+    lblSectionMark.Caption = CSA_Tr("SEC_MARK")
     lblStairType.Caption = CSA_Tr("STAIR_TYPE")
-    lblWidth.Caption = CSA_Tr("WIDTH")
-    lblBottomElev.Caption = CSA_Tr("BOT_ELEV")
-    lblTopElev.Caption = CSA_Tr("TOP_ELEV")
-    lblRiser.Caption = CSA_Tr("RISER")
-    lblTread.Caption = CSA_Tr("TREAD")
-    lblSlab.Caption = CSA_Tr("SLAB")
+    lblElevPair.Caption = CSA_Tr("ELEV_PAIR")
+    lblL1Span.Caption = CSA_Tr("L1_SPAN")
+    lblL2Span.Caption = CSA_Tr("L2_SPAN")
+    lblL3Span.Caption = CSA_Tr("L3_SPAN")
+    lblStepsPair.Caption = CSA_Tr("STEPS_PAIR")
+    lblWidthsPair.Caption = CSA_Tr("WIDTHS_PAIR")
+    lblDimStyle.Caption = CSA_Tr("DIMSTYLE")
     lblScale.Caption = CSA_Tr("SCALE")
 
-    lblFlight1.Caption = CSA_Tr("FLIGHT1")
-    lblLanding.Caption = CSA_Tr("MID_LAND")
-    lblUpperLanding.Caption = CSA_Tr("UP_LAND")
-    lblWellGap.Caption = CSA_Tr("WELL_GAP")
-    lblSupportWidth.Caption = CSA_Tr("SUP_WIDTH")
-    lblDirection.Caption = CSA_Tr("DIR")
-    lblSectionMark.Caption = CSA_Tr("SEC_MARK")
-    lblDimStyle.Caption = CSA_Tr("DIMSTYLE")
-    lblCover.Caption = CSA_Tr("COVER")
-    lblMainBar.Caption = CSA_Tr("MAIN_BAR")
-    lblDistBar.Caption = CSA_Tr("DIST_BAR")
-    lblAnchorSym.Caption = CSA_Tr("ANCHOR_D")
+    lblIncSlab.Caption = CSA_Tr("INC_SLAB")
+    lblLandSlabs.Caption = CSA_Tr("LAND_SLABS")
+    lblLowBeamHdr.Caption = CSA_Tr("HDR_LOW_BEAM")
+    lblLowBeamW.Caption = CSA_Tr("LOW_BEAM_W")
+    lblLowClear.Caption = CSA_Tr("LOW_CLEAR")
+    lblLowDown.Caption = CSA_Tr("LOW_DOWN")
+    lblUpBeamHdr.Caption = CSA_Tr("HDR_UP_BEAM")
+    lblUpBeamW.Caption = CSA_Tr("UP_BEAM_W")
+    lblUpDown.Caption = CSA_Tr("UP_DOWN")
 
-    lblTitleHeight.Caption = CSA_Tr("TITLE_H")
-    lblDimSpacing.Caption = CSA_Tr("DIM_GAP")
-    lblDotSize.Caption = CSA_Tr("DOT_SIZE")
-    lblTickSize.Caption = CSA_Tr("TICK_SIZE")
-    lblRebarLayers.Caption = CSA_Tr("REBAR_LAYERS")
-    lblStartMark.Caption = CSA_Tr("START_MARK")
+    lblCover.Caption = CSA_Tr("COVER")
+    lblFlightBotBar.Caption = CSA_Tr("FLIGHT_BOT")
+    lblFlightTopBar.Caption = CSA_Tr("FLIGHT_TOP")
+    lblLowLandBar.Caption = CSA_Tr("LOW_LAND_BAR")
+    lblUpLandBar.Caption = CSA_Tr("UP_LAND_BAR")
+    lblDistBar.Caption = CSA_Tr("DIST_BAR")
+    lblLayerAnc.Caption = CSA_Tr("LAYER_ANC")
+    lblMarkQty.Caption = CSA_Tr("MARK_QTY")
+    lblBarSym.Caption = CSA_Tr("BAR_SYM")
+    chkUpperLandBars.Caption = CSA_Tr("OPT_UP_BARS")
+    chkLowerLandBars.Caption = CSA_Tr("OPT_LOW_BARS")
+    chkUpperLandDots.Caption = CSA_Tr("OPT_UP_DOTS")
+    chkLowerLandDots.Caption = CSA_Tr("OPT_LOW_DOTS")
+
+    lblTitleGap.Caption = CSA_Tr("TITLE_GAP")
+    lblDotTick.Caption = CSA_Tr("DOT_TICK")
     chkOverallWidth.Caption = CSA_Tr("OPT_OVERALL_W")
     chkConcreteDetails.Caption = CSA_Tr("OPT_CONC_DET")
     chkElevations.Caption = CSA_Tr("OPT_ELEV")
     chkSectionSymbol.Caption = CSA_Tr("OPT_SYM")
     chkStepCounts.Caption = CSA_Tr("OPT_STEPS")
+    lblPlanHdr.Caption = CSA_Tr("HDR_PLAN")
+    lblFlights123.Caption = CSA_Tr("FLIGHTS_123")
+    lblPlanTreadLand.Caption = CSA_Tr("PLAN_TREAD_L")
+    lblPlanGapDir.Caption = CSA_Tr("PLAN_GAP_DIR")
 
     chkDimensions.Caption = CSA_Tr("OPT_DIM")
     chkRebar.Caption = CSA_Tr("OPT_REBAR")
     chkCreateLayers.Caption = CSA_Tr("OPT_LAYERS")
-    chkOpenExcel.Caption = CSA_Tr("OPT_EXCEL")
 
-    cmdLoadExcel.Caption = CSA_Tr("BTN_EXCEL")
+    cmdResetDefaults.Caption = CSA_Tr("BTN_DEFAULTS")
     cmdPreview.Caption = CSA_Tr("BTN_PREVIEW")
     cmdDrawSection.Caption = CSA_Tr("BTN_SECTION")
     cmdDrawPlan.Caption = CSA_Tr("BTN_PLAN")
@@ -447,8 +530,8 @@ Private Sub LoadCadDimStyles()
     Exit Sub
 Fallback:
     cboDimStyle.Clear
-    cboDimStyle.AddItem "CSA 25"
     cboDimStyle.AddItem "GB 25"
+    cboDimStyle.AddItem "CSA 25"
     cboDimStyle.ListIndex = 0
 End Sub
 
@@ -466,23 +549,40 @@ End Sub
 
 Public Sub OnFieldChanged(ByVal fieldKey As String)
     Dim v As CSAStairInput, msg As String
+    Dim newL1 As Double, curJ36 As Double, nextJ36 As Double
     If mUpdating Then Exit Sub
-    ' Manual geometry edits switch back from raw Excel 24-pt mode to parametric mode.
-    ' Editing Section v5.6 presentation or rebar options (secopt/rebar/name/mark) keeps Excel 24-pt mode active.
-    If fieldKey = "width" Or fieldKey = "elev" Or fieldKey = "riser" Or _
-       fieldKey = "tread" Or fieldKey = "slab" Or fieldKey = "flight" Or fieldKey = "plan" Then
-        gCSAStair.HasExcelCoords = False
-        gCSAStair.SupportSummary = "Beam supports: Parametric mode"
+
+    ' Keep lower inner support beam anchored at the lower flight joint when L1 changes.
+    If fieldKey = "l1" Then
+        If CSA_TryParseDouble(CStr(txtLowerLandingLen.Value), newL1) And _
+           CSA_TryParseDouble(CStr(txtLowBeamClearSpan.Value), curJ36) Then
+            If newL1 > 0# And mLastL1 > 0# Then
+                nextJ36 = curJ36 + (newL1 - mLastL1)
+                If nextJ36 < 0# Then nextJ36 = 0#
+                mUpdating = True
+                txtLowBeamClearSpan.Value = FormatTrim(nextJ36)
+                mUpdating = False
+                mLastL1 = newL1
+            End If
+        End If
     End If
-    If fieldKey = "elev" Or fieldKey = "riser" Then
-        If TryReadForm(v, msg, True) Then
+
+    ' Keep Plan View tread & flight riser distribution synced when elevations, L2 or steps change.
+    If fieldKey = "elev" Or fieldKey = "steps" Or fieldKey = "l2" Then
+        If TryReadForm(v, msg, (fieldKey = "elev" Or fieldKey = "steps"), False) Then
             mUpdating = True
-            txtFlight1.Value = CStr(v.Flight1Risers)
-            txtFlight2.Value = CStr(v.Flight2Risers)
-            txtFlight3.Value = CStr(v.Flight3Risers)
+            If fieldKey = "elev" Or fieldKey = "steps" Then
+                txtFlight1.Value = CStr(v.Flight1Risers)
+                txtFlight2.Value = CStr(v.Flight2Risers)
+                txtFlight3.Value = CStr(v.Flight3Risers)
+            End If
+            If (fieldKey = "l2" Or fieldKey = "steps") And v.FlightSteps > 0 Then
+                txtTread.Value = FormatTrim(v.FlightRunLen / CDbl(v.FlightSteps))
+            End If
             mUpdating = False
         End If
     End If
+
     RefreshPreview
 End Sub
 
@@ -490,7 +590,7 @@ Public Sub RefreshPreview()
     Dim v As CSAStairInput, msg As String, valid As Boolean
     Dim pxW As Long, pxH As Long
     If mForm Is Nothing Then Exit Sub
-    valid = TryReadForm(v, msg, False)
+    valid = TryReadForm(v, msg, False, False)
     UpdateSummaryBar v, valid, msg
 
     pxW = CSA_FormPointsToPixels(imgSectionPreview.Width)
@@ -502,33 +602,20 @@ Public Sub RefreshPreview()
 End Sub
 
 Private Sub UpdateSummaryBar(ByRef v As CSAStairInput, ByVal valid As Boolean, ByVal msg As String)
-    Dim risersText As String
-    If v.HasExcelCoords And v.ExcelPointCount = 24 Then
-        lblSummary.Caption = "EXCEL 24-PT  |  " & CStr(v.ExcelFlightSteps) & " " & CSA_Tr("PV_RISERS") & _
-                             "  |  " & CSA_Tr("PV_RISE") & " " & FormatTrim(v.ExcelRiserInput) & _
-                             "  |  " & CSA_Tr("FLOOR_H") & " " & FormatTrim(v.FloorHeight)
-    Else
-        Select Case v.StairType
-            Case CSA_TYPE_SINGLE_FLIGHT
-                risersText = CStr(v.Flight1Risers) & " " & CSA_Tr("PV_RISERS")
-            Case CSA_TYPE_THREE_FLIGHT
-                risersText = CStr(CSA_TotalRisers(v)) & " " & CSA_Tr("PV_RISERS") & " (" & CStr(v.Flight1Risers) & "+" & CStr(v.Flight2Risers) & "+" & CStr(v.Flight3Risers) & ")"
-            Case Else
-                risersText = CStr(CSA_TotalRisers(v)) & " " & CSA_Tr("PV_RISERS") & " (" & CStr(v.Flight1Risers) & "+" & CStr(v.Flight2Risers) & ")"
-        End Select
-        lblSummary.Caption = risersText & "  |  " & CSA_Tr("PV_RISE") & " " & FormatTrim(v.Riser) & _
-                             "  |  " & CSA_Tr("PV_TREAD") & " " & FormatTrim(v.Tread) & _
-                             "  |  " & CSA_Tr("PV_WIDTH") & " " & FormatTrim(v.Width)
-    End If
+    Dim totalSteps As Long, totalSpan As Double, treadMm As Double
+    totalSteps = v.LowerSteps + v.FlightSteps
+    totalSpan = v.LowerLandingLen + v.FlightRunLen + v.UpperLandingLen
+    If v.FlightSteps > 0 Then treadMm = v.FlightRunLen / CDbl(v.FlightSteps) Else treadMm = v.Tread
+    lblSummary.Caption = CStr(totalSteps) & " " & CSA_Tr("PV_RISERS") & _
+                         " (" & CStr(v.LowerSteps) & "+" & CStr(v.FlightSteps) & ")  |  " & _
+                         CSA_Tr("PV_RISE") & " " & FormatTrim(v.Riser) & "  |  " & _
+                         CSA_Tr("PV_TREAD") & " " & FormatTrim(treadMm) & "  |  " & _
+                         CSA_Tr("PV_SPAN") & " " & FormatTrim(totalSpan)
+
     lblSupportSummary.Caption = v.SupportSummary & vbCrLf & "Neck >100, no beam: d8a200 + 4d8 / R4"
     If valid Then
         lblStatus.ForeColor = CLR_TEXT_MUTED
-        If v.HasExcelCoords Then
-            lblStatus.Caption = CSA_Tr("READY") & "  |  " & v.SupportSummary & "  |  DimStyle: " & v.DimStyleName
-        Else
-            lblStatus.Caption = CSA_Tr("READY") & "  |  " & CSA_Tr("FLOOR_H") & ": " & _
-                                FormatTrim(v.FloorHeight) & " mm  |  DimStyle: " & v.DimStyleName
-        End If
+        lblStatus.Caption = CSA_Tr("READY") & "  |  " & v.SupportSummary & "  |  DimStyle: " & v.DimStyleName
     Else
         lblStatus.ForeColor = CLR_ERR_RED
         lblStatus.Caption = msg
@@ -547,60 +634,82 @@ End Function
 Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, _
                              ByVal autoDistribute As Boolean, _
                              Optional ByVal forPlanOnly As Boolean = False) As Boolean
-    Dim mainBarText As String
+    Dim totalSecSteps As Long
     On Error GoTo ParseError
     v = gCSAStair
+
+    ' Tab 0: General
     v.StairName = Trim$(CStr(txtStairName.Value))
+    v.SectionMark = Trim$(CStr(txtSectionMark.Value))
     v.StairType = IndexToStairType(cboStairType.ListIndex)
-    v.Width = ParseUiDouble(CStr(txtWidth.Value))
     v.BottomElevation = ParseUiDouble(CStr(txtBottomElev.Value))
     v.TopElevation = ParseUiDouble(CStr(txtTopElev.Value))
     v.FloorHeight = (v.TopElevation - v.BottomElevation) * 1000#
-    v.Riser = ParseUiDouble(CStr(txtRiser.Value))
-    v.Tread = ParseUiDouble(CStr(txtTread.Value))
-    v.Slab = ParseUiDouble(CStr(txtSlab.Value))
-    v.ScaleText = CStr(cboScale.Value)
-    v.Landing = ParseUiDouble(CStr(txtLanding.Value))
-    v.UpperLanding = ParseUiDouble(CStr(txtUpperLanding.Value))
-    v.WellGap = ParseUiDouble(CStr(txtWellGap.Value))
-    v.SupportWidth = ParseUiDouble(CStr(txtSupportWidth.Value))
-    v.StartDirection = CStr(cboDirection.Value)
-    v.SectionMark = Trim$(CStr(txtSectionMark.Value))
+    v.LowerLandingLen = ParseUiDouble(CStr(txtLowerLandingLen.Value))
+    v.FlightRunLen = ParseUiDouble(CStr(txtFlightRunLen.Value))
+    v.UpperLandingLen = ParseUiDouble(CStr(txtUpperLandingLen.Value))
+    v.LowerSteps = CLng(txtLowerSteps.Value)
+    v.FlightSteps = CLng(txtFlightSteps.Value)
+    v.FlightWidthMm = ParseUiDouble(CStr(txtFlightWidth.Value))
+    v.LandingWidthMm = ParseUiDouble(CStr(txtLandingWidth.Value))
     v.DimStyleName = CStr(cboDimStyle.Value)
-    v.CoverMm = ParseUiDouble(CStr(txtCover.Value))
-    mainBarText = Trim$(CStr(txtMainBar.Value))
-    If Not v.HasExcelCoords Then
-        v.FlightBotBar = mainBarText
-        v.FlightTopBar = mainBarText
-        v.LowerLandingBar = mainBarText
-        v.UpperLandingBar = mainBarText
-    ElseIf StrComp(mainBarText, v.FlightBotBar, vbTextCompare) <> 0 Then
-        v.FlightBotBar = mainBarText
-        v.FlightTopBar = mainBarText
-        v.LowerLandingBar = mainBarText
-        v.UpperLandingBar = mainBarText
-    End If
-    v.DistBar = Trim$(CStr(txtDistBar.Value))
-    v.AnchorFactor = ParseUiDouble(CStr(txtAnchorFactor.Value))
-    v.BarSymbol = CStr(cboBarSymbol.Value)
+    v.ScaleText = CStr(cboScale.Value)
 
-    ' Page 2: Section v5.6 presentation & detailing options
+    ' Tab 1: Concrete Slabs & Support Beams
+    v.InclinedSlab = ParseUiDouble(CStr(txtInclinedSlab.Value))
+    v.LowerSlab = ParseUiDouble(CStr(txtLowerSlab.Value))
+    v.UpperSlab = ParseUiDouble(CStr(txtUpperSlab.Value))
+    v.LowOuterBeamW = ParseUiDouble(CStr(txtLowOuterBeamW.Value))
+    v.LowInnerBeamW = ParseUiDouble(CStr(txtLowInnerBeamW.Value))
+    v.LowBeamClearSpan = ParseUiDouble(CStr(txtLowBeamClearSpan.Value))
+    v.LowBeamDownstand = ParseUiDouble(CStr(txtLowBeamDownstand.Value))
+    v.UpInnerBeamW = ParseUiDouble(CStr(txtUpInnerBeamW.Value))
+    v.UpOuterBeamW = ParseUiDouble(CStr(txtUpOuterBeamW.Value))
+    v.UpBeamDownstand = ParseUiDouble(CStr(txtUpBeamDownstand.Value))
+
+    ' Tab 2: Rebar
+    v.CoverMm = ParseUiDouble(CStr(txtCover.Value))
+    v.FlightBotBar = Trim$(CStr(txtFlightBotBar.Value))
+    v.FlightTopBar = Trim$(CStr(txtFlightTopBar.Value))
+    v.LowerLandingBar = Trim$(CStr(txtLowerLandingBar.Value))
+    v.UpperLandingBar = Trim$(CStr(txtUpperLandingBar.Value))
+    v.DistBar = Trim$(CStr(txtDistBar.Value))
+    v.RebarLayers = IIf(cboRebarLayers.ListIndex = 0, 1, 2)
+    v.AnchorFactor = ParseUiDouble(CStr(txtAnchorFactor.Value))
+    v.StartBarMark = CLng(txtStartBarMark.Value)
+    v.MemberCount = CLng(txtMemberCount.Value)
+    v.BarSymbol = CStr(cboBarSymbol.Value)
+    v.HasUpperLandingBars = CBool(chkUpperLandBars.Value)
+    v.HasLowerLandingBars = CBool(chkLowerLandBars.Value)
+    v.HasUpperLandingDots = CBool(chkUpperLandDots.Value)
+    v.HasLowerLandingDots = CBool(chkLowerLandDots.Value)
+
+    ' Tab 3: Display & Plan View
     v.TitleHeightMm = ParseUiDouble(CStr(txtTitleHeight.Value))
     v.DimSpacingMm = ParseUiDouble(CStr(txtDimSpacing.Value))
     v.DotBlankSizeMm = ParseUiDouble(CStr(txtDotBlankSize.Value))
     v.TickSizeMm = ParseUiDouble(CStr(txtTickSize.Value))
-    v.RebarLayers = IIf(cboRebarLayers.ListIndex = 0, 1, 2)
-    v.StartBarMark = CLng(txtStartBarMark.Value)
     v.DrawOverallWidth = CBool(chkOverallWidth.Value)
     v.DrawConcreteDetails = CBool(chkConcreteDetails.Value)
     v.DrawElevations = CBool(chkElevations.Value)
     v.DrawSectionSymbol = CBool(chkSectionSymbol.Value)
     v.DrawStepCounts = CBool(chkStepCounts.Value)
 
-    v.DrawDimensions = CBool(chkDimensions.Value)
-    v.PreviewRebar = CBool(chkRebar.Value)
-    v.CreateLayers = CBool(chkCreateLayers.Value)
-    v.OpenExcel = CBool(chkOpenExcel.Value)
+    ' Sync derived Plan View fields cleanly
+    v.Width = v.FlightWidthMm
+    v.Slab = v.InclinedSlab
+    v.UpperLanding = v.UpperLandingLen
+    v.SupportWidth = IIf(v.LowOuterBeamW > 0#, v.LowOuterBeamW, 200#)
+    totalSecSteps = v.LowerSteps + v.FlightSteps
+    If totalSecSteps > 0 And v.FloorHeight > 0# Then
+        v.Riser = v.FloorHeight / CDbl(totalSecSteps)
+    Else
+        v.Riser = 0#
+    End If
+    v.Tread = ParseUiDouble(CStr(txtTread.Value))
+    v.Landing = ParseUiDouble(CStr(txtLanding.Value))
+    v.WellGap = ParseUiDouble(CStr(txtWellGap.Value))
+    v.StartDirection = CStr(cboDirection.Value)
 
     If autoDistribute Then
         CSA_DistributeRisers v
@@ -610,9 +719,12 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
         v.Flight3Risers = CLng(txtFlight3.Value)
     End If
 
-    If v.CoverMm <= 0# Then message = "Cover must be positive.": Exit Function
-    If v.AnchorFactor <= 0# Then message = "Anchor factor must be positive.": Exit Function
-    If v.StartBarMark <= 0 Then message = "Start bar mark must be a positive integer.": Exit Function
+    ' Master options
+    v.DrawDimensions = CBool(chkDimensions.Value)
+    v.PreviewRebar = CBool(chkRebar.Value)
+    v.CreateLayers = CBool(chkCreateLayers.Value)
+    v.SupportSummary = CSA_SupportLabel(v)
+
     If forPlanOnly Then
         TryReadForm = CSA_ValidateInput(v, message)
     Else
@@ -628,46 +740,77 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     Dim prevUpdating As Boolean
     prevUpdating = mUpdating
     mUpdating = True
+
+    ' Tab 0: General
     txtStairName.Value = v.StairName
+    txtSectionMark.Value = v.SectionMark
     cboStairType.ListIndex = StairTypeToIndex(v.StairType)
-    txtWidth.Value = FormatTrim(v.Width)
     txtBottomElev.Value = Replace(Format$(v.BottomElevation, "0.000"), ",", ".")
     txtTopElev.Value = Replace(Format$(v.TopElevation, "0.000"), ",", ".")
-    txtRiser.Value = FormatTrim(v.Riser)
-    txtTread.Value = FormatTrim(v.Tread)
-    txtSlab.Value = FormatTrim(v.Slab)
-    SelectComboValue cboScale, v.ScaleText
-    txtFlight1.Value = CStr(v.Flight1Risers)
-    txtFlight2.Value = CStr(v.Flight2Risers)
-    txtFlight3.Value = CStr(v.Flight3Risers)
-    txtLanding.Value = FormatTrim(v.Landing)
-    txtUpperLanding.Value = FormatTrim(v.UpperLanding)
-    txtWellGap.Value = FormatTrim(v.WellGap)
-    txtSupportWidth.Value = FormatTrim(v.SupportWidth)
-    SelectComboValue cboDirection, v.StartDirection
-    txtSectionMark.Value = v.SectionMark
+    txtLowerLandingLen.Value = FormatTrim(v.LowerLandingLen)
+    txtFlightRunLen.Value = FormatTrim(v.FlightRunLen)
+    txtUpperLandingLen.Value = FormatTrim(v.UpperLandingLen)
+    txtLowerSteps.Value = CStr(v.LowerSteps)
+    txtFlightSteps.Value = CStr(v.FlightSteps)
+    txtFlightWidth.Value = FormatTrim(v.FlightWidthMm)
+    txtLandingWidth.Value = FormatTrim(v.LandingWidthMm)
     SelectComboValue cboDimStyle, v.DimStyleName
+    SelectComboValue cboScale, v.ScaleText
+    mLastL1 = v.LowerLandingLen
+
+    ' Tab 1: Concrete & Beams
+    txtInclinedSlab.Value = FormatTrim(v.InclinedSlab)
+    txtLowerSlab.Value = FormatTrim(v.LowerSlab)
+    txtUpperSlab.Value = FormatTrim(v.UpperSlab)
+    txtLowOuterBeamW.Value = FormatTrim(v.LowOuterBeamW)
+    txtLowInnerBeamW.Value = FormatTrim(v.LowInnerBeamW)
+    txtLowBeamClearSpan.Value = FormatTrim(v.LowBeamClearSpan)
+    txtLowBeamDownstand.Value = FormatTrim(v.LowBeamDownstand)
+    txtUpInnerBeamW.Value = FormatTrim(v.UpInnerBeamW)
+    txtUpOuterBeamW.Value = FormatTrim(v.UpOuterBeamW)
+    txtUpBeamDownstand.Value = FormatTrim(v.UpBeamDownstand)
+    lblSupportSummary.Caption = CSA_SupportLabel(v) & vbCrLf & "Neck >100, no beam: d8a200 + 4d8 / R4"
+
+    ' Tab 2: Rebar
     txtCover.Value = FormatTrim(v.CoverMm)
-    txtMainBar.Value = v.FlightBotBar
+    txtFlightBotBar.Value = v.FlightBotBar
+    txtFlightTopBar.Value = v.FlightTopBar
+    txtLowerLandingBar.Value = v.LowerLandingBar
+    txtUpperLandingBar.Value = v.UpperLandingBar
     txtDistBar.Value = v.DistBar
+    cboRebarLayers.ListIndex = IIf(v.RebarLayers = 1, 0, 1)
     txtAnchorFactor.Value = FormatTrim(v.AnchorFactor)
+    txtStartBarMark.Value = CStr(IIf(v.StartBarMark > 0, v.StartBarMark, 1))
+    txtMemberCount.Value = CStr(IIf(v.MemberCount > 0, v.MemberCount, 1))
     SelectComboValue cboBarSymbol, v.BarSymbol
+    chkUpperLandBars.Value = v.HasUpperLandingBars
+    chkLowerLandBars.Value = v.HasLowerLandingBars
+    chkUpperLandDots.Value = v.HasUpperLandingDots
+    chkLowerLandDots.Value = v.HasLowerLandingDots
+
+    ' Tab 3: Display & Plan View
     txtTitleHeight.Value = FormatTrim(v.TitleHeightMm)
     txtDimSpacing.Value = FormatTrim(v.DimSpacingMm)
     txtDotBlankSize.Value = FormatTrim(v.DotBlankSizeMm)
     txtTickSize.Value = FormatTrim(v.TickSizeMm)
-    cboRebarLayers.ListIndex = IIf(v.RebarLayers = 1, 0, 1)
-    txtStartBarMark.Value = CStr(IIf(v.StartBarMark > 0, v.StartBarMark, 1))
     chkOverallWidth.Value = v.DrawOverallWidth
     chkConcreteDetails.Value = v.DrawConcreteDetails
     chkElevations.Value = v.DrawElevations
     chkSectionSymbol.Value = v.DrawSectionSymbol
     chkStepCounts.Value = v.DrawStepCounts
-    lblSupportSummary.Caption = v.SupportSummary & vbCrLf & "Neck >100, no beam: d8a200 + 4d8 / R4"
+    txtFlight1.Value = CStr(v.Flight1Risers)
+    txtFlight2.Value = CStr(v.Flight2Risers)
+    txtFlight3.Value = CStr(v.Flight3Risers)
+    txtTread.Value = FormatTrim(v.Tread)
+    txtLanding.Value = FormatTrim(v.Landing)
+    txtWellGap.Value = FormatTrim(v.WellGap)
+    SelectComboValue cboDirection, v.StartDirection
+
+    ' Master options
     chkDimensions.Value = v.DrawDimensions
     chkRebar.Value = v.PreviewRebar
     chkCreateLayers.Value = v.CreateLayers
-    chkOpenExcel.Value = v.OpenExcel
+
     UpdateFlightEnableState
     mUpdating = prevUpdating
 End Sub
@@ -743,10 +886,8 @@ End Sub
 Private Sub cboStairType_Change()
     Dim v As CSAStairInput, msg As String
     If mUpdating Then Exit Sub
-    gCSAStair.HasExcelCoords = False
-    gCSAStair.SupportSummary = "Beam supports: Parametric mode"
     UpdateFlightEnableState
-    If TryReadForm(v, msg, True) Then
+    If TryReadForm(v, msg, True, False) Then
         mUpdating = True
         txtFlight1.Value = CStr(v.Flight1Risers)
         txtFlight2.Value = CStr(v.Flight2Risers)
@@ -773,6 +914,22 @@ Private Sub cboBarSymbol_Change()
 End Sub
 
 Private Sub cboRebarLayers_Change()
+    If Not mUpdating Then RefreshPreview
+End Sub
+
+Private Sub chkUpperLandBars_Click()
+    If Not mUpdating Then RefreshPreview
+End Sub
+
+Private Sub chkLowerLandBars_Click()
+    If Not mUpdating Then RefreshPreview
+End Sub
+
+Private Sub chkUpperLandDots_Click()
+    If Not mUpdating Then RefreshPreview
+End Sub
+
+Private Sub chkLowerLandDots_Click()
     If Not mUpdating Then RefreshPreview
 End Sub
 
@@ -808,42 +965,21 @@ Private Sub mpgPreview_Change()
     If Not mUpdating Then RefreshPreview
 End Sub
 
-Private Sub cmdLoadExcel_Click()
-    Dim initDir As String, filePath As String, msg As String, folder As String, sepPos As Long
-    Dim vCheck As CSAStairInput, preMsg As String
-    initDir = GetSetting(REG_APP, REG_SECTION, "ExcelFolder", "")
-    filePath = CSA_PickExcelFile(initDir, "Select CSA Stair Excel Workbook")
-    If Len(Trim$(filePath)) = 0 Then Exit Sub
-
-    gCSAStair.OpenExcel = CBool(chkOpenExcel.Value)
-    If CSA_LoadInputFromExcel(filePath, gCSAStair, msg) Then
-        gCSAStair.ExcelPath = filePath
-        sepPos = InStrRev(filePath, "\")
-        If sepPos > 0 Then
-            folder = Left$(filePath, sepPos - 1)
-            SaveSetting REG_APP, REG_SECTION, "ExcelFolder", folder
-        End If
-        WriteForm gCSAStair
-        mpgPreview.Value = 0 ' Focus Section View preview for loaded 24-pt Excel contract
-        RefreshPreview
-        If TryReadForm(vCheck, preMsg, False) Then
-            lblStatus.ForeColor = CLR_NAVY
-            lblStatus.Caption = CSA_Tr("MSG_EXCEL_OK") & Mid$(filePath, sepPos + 1) & " (" & gCSAStair.SupportSummary & ")"
-        Else
-            lblStatus.ForeColor = CLR_ERR_RED
-            lblStatus.Caption = preMsg
-        End If
-    Else
-        lblStatus.ForeColor = CLR_ERR_RED
-        lblStatus.Caption = msg
-        MsgBox msg, vbExclamation, "CSA Stair Drawing"
-    End If
+Private Sub cmdResetDefaults_Click()
+    Dim savedDim As String
+    savedDim = CStr(cboDimStyle.Value)
+    gCSAStair = CSA_DefaultInput()
+    If Len(savedDim) > 0 Then gCSAStair.DimStyleName = savedDim
+    WriteForm gCSAStair
+    RefreshPreview
+    lblStatus.ForeColor = CLR_NAVY
+    lblStatus.Caption = CSA_Tr("MSG_RESET_OK")
 End Sub
 
 Private Sub cmdPreview_Click()
     Dim v As CSAStairInput, msg As String, px As Double, py As Double
     On Error GoTo Failed
-    If Not TryReadForm(v, msg, False) Then
+    If Not TryReadForm(v, msg, False, False) Then
         lblStatus.ForeColor = CLR_ERR_RED
         lblStatus.Caption = msg
         MsgBox msg, vbExclamation, "CSA Stair Drawing"
@@ -875,7 +1011,7 @@ End Sub
 Private Sub cmdDrawSection_Click()
     Dim v As CSAStairInput, msg As String, px As Double, py As Double
     On Error GoTo Failed
-    If Not TryReadForm(v, msg, False) Then
+    If Not TryReadForm(v, msg, False, False) Then
         lblStatus.ForeColor = CLR_ERR_RED
         lblStatus.Caption = msg
         MsgBox msg, vbExclamation, "CSA Stair Drawing"
@@ -1013,7 +1149,7 @@ End Function
 Private Function AddLabeledText(ByVal container As Object, ByVal caption As String, _
                                 ByVal name As String, ByVal topPt As Double, _
                                 ByVal inputLeft As Double, ByVal inputWidth As Double, _
-                                ByVal unitText As String, ByVal watchKey As String, _
+                                ByVal watchKey As String, _
                                 ByRef outLabel As MSForms.Label) As MSForms.TextBox
     Dim tb As MSForms.TextBox
     Set outLabel = AddLabel(container, "lbl_" & name, caption, 4, topPt + 2, inputLeft - 6, 16, 8.5, False, CLR_TEXT_DARK)
@@ -1021,9 +1157,6 @@ Private Function AddLabeledText(ByVal container As Object, ByVal caption As Stri
     tb.Left = inputLeft: tb.Top = topPt: tb.Width = inputWidth: tb.Height = 19
     tb.Font.Name = "Segoe UI": tb.Font.Size = 8.5
     tb.BorderStyle = 1: tb.BorderColor = &HC0B0A0
-    If Len(unitText) > 0 Then
-        AddLabel container, "unit_" & name, unitText, inputLeft + inputWidth + 4, topPt + 2, 16, 16, 8.5, False, CLR_TEXT_MUTED
-    End If
     WatchField tb, watchKey
     Set AddLabeledText = tb
 End Function

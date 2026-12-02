@@ -29,8 +29,6 @@ UI_FILES = (
     ('vba', 'modCSAStairSectionGeom.bas'),
     ('vba', 'modCSAStairSectionDraw.bas'),
     ('vba', 'modCSAStairFormPreview.bas'),
-    ('vba', 'modCSAStairExcel.bas'),
-    ('vba', 'modCSAStairLegacy.bas'),
     ('vba', 'modCSAStairAdapter.bas'),
     ('vba', 'modCSAStairPreview.bas'),
     ('vba', 'modCSAStairMain.bas'),

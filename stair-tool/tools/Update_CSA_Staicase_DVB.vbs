@@ -91,6 +91,19 @@ For Each fileObj In files
     End If
 Next
 
+' Remove deprecated Excel modules if present from an earlier build (UI is now 100% self-contained).
+Dim removedLegacy, legacyName
+removedLegacy = 0
+For Each legacyName In Array("modCSAStairExcel", "modCSAStairLegacy")
+    Set comp = FindComponent(proj, legacyName)
+    If Not comp Is Nothing Then
+        If comp.Type = 1 Then
+            proj.VBComponents.Remove comp
+            removedLegacy = removedLegacy + 1
+        End If
+    End If
+Next
+
 ' Open VBAIDE so user can compile and press Ctrl+S to save the binary .dvb cleanly.
 On Error Resume Next
 acad.ActiveDocument.SendCommand "_VBAIDE " & vbCr
@@ -100,11 +113,12 @@ summary = "Updated CSA_Staicase.dvb in AutoCAD successfully!" & vbCrLf & vbCrLf 
           "  - Project: " & proj.Name & vbCrLf & _
           "  - Replaced modules/classes: " & updatedCount & vbCrLf & _
           "  - Added new modules/classes: " & addedCount & vbCrLf & _
+          "  - Removed obsolete Excel modules: " & removedLegacy & vbCrLf & _
           "  - Preserved form/document: frmCSAStair, ThisDrawing" & vbCrLf & vbCrLf & _
           "Next step in VBAIDE:" & vbCrLf & _
           "  1. Debug -> Compile" & vbCrLf & _
           "  2. Press Ctrl+S (File -> Save) to save CSA_Staicase.dvb" & vbCrLf & _
-          "  3. Run CSA_STAIRDRAW in AutoCAD."
+          "  3. Run DST or CSA_STAIRDRAW in AutoCAD."
 
 MsgBox summary, vbInformation, "CSA Stair DVB Updater"
 

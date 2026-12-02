@@ -99,6 +99,22 @@ Public Function CSA_AtY(ByRef a As CSAPt2D, ByRef b As CSAPt2D, ByVal targetY As
     CSA_AtY = True
 End Function
 
+Public Function CSA_LineIntersect(ByVal x1 As Double, ByVal y1 As Double, _
+                                  ByVal x2 As Double, ByVal y2 As Double, _
+                                  ByVal x3 As Double, ByVal y3 As Double, _
+                                  ByVal x4 As Double, ByVal y4 As Double, _
+                                  ByRef outPt As CSAPt2D) As Boolean
+    ' Unbounded 2D line-line intersection (exact match to workbook GD helper).
+    Dim denom As Double, det1 As Double, det2 As Double
+    denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+    If Abs(denom) <= 0.000000001 Then Exit Function
+    det1 = x1 * y2 - y1 * x2
+    det2 = x3 * y4 - y3 * x4
+    outPt = CSA_Pt((det1 * (x3 - x4) - (x1 - x2) * det2) / denom, _
+                   (det1 * (y3 - y4) - (y1 - y2) * det2) / denom)
+    CSA_LineIntersect = True
+End Function
+
 Public Sub CSA_PathReset(ByRef path As CSAPath2D)
     path.count = 0
     Erase path.pts
