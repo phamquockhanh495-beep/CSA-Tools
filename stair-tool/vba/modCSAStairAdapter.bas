@@ -28,6 +28,37 @@ Public Function CSA_MissingStandards() As String
     CSA_MissingStandards = missing
 End Function
 
+Public Function CSA_ResolveArialStyle(ByVal doc As Object) As String
+    Dim st As Object, styleName As String
+    On Error Resume Next
+    Set st = doc.TextStyles.Item("01-CSA-Arial")
+    If Not st Is Nothing Then
+        CSA_ResolveArialStyle = CStr(st.Name)
+        Exit Function
+    End If
+    For Each st In doc.TextStyles
+        styleName = CStr(st.Name)
+        If Len(styleName) >= 6 And StrComp(Right$(styleName, 6), "-Arial", vbTextCompare) = 0 Then
+            CSA_ResolveArialStyle = styleName
+            Exit Function
+        End If
+    Next st
+    Set st = Nothing
+    Set st = doc.TextStyles.Item("Arial")
+    If Not st Is Nothing Then
+        CSA_ResolveArialStyle = CStr(st.Name)
+        Exit Function
+    End If
+    Set st = Nothing
+    Set st = doc.TextStyles.Item("Standard")
+    If Not st Is Nothing Then
+        CSA_ResolveArialStyle = CStr(st.Name)
+        Exit Function
+    End If
+    CSA_ResolveArialStyle = CStr(doc.ActiveTextStyle.Name)
+    On Error GoTo 0
+End Function
+
 Private Sub RequireWritableLayer(ByVal name As String)
     Dim layer As Object
     Set layer = ThisDrawing.Layers.Item(name)

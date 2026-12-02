@@ -68,16 +68,55 @@ Private Function CSA_IsPreview(ByVal ent As Object) As Boolean
     If IsArray(codes) Then CSA_IsPreview = True
 End Function
 
-Public Sub CSA_ClearPreview()
+Public Function CSA_SnapshotPreviewHandles() As Object
+    Dim dict As Object, ent As Object
+    Set dict = CreateObject("Scripting.Dictionary")
+    dict.CompareMode = 1
+    If Not CSA_HostReady() Then
+        Set CSA_SnapshotPreviewHandles = dict
+        Exit Function
+    End If
+    For Each ent In ThisDrawing.ModelSpace
+        If CSA_IsPreview(ent) Then
+            On Error Resume Next
+            dict(CStr(ent.Handle)) = True
+            On Error GoTo 0
+        End If
+    Next ent
+    Set CSA_SnapshotPreviewHandles = dict
+End Function
+
+Public Sub CSA_ClearPreview(Optional ByVal onlyHandles As Object = Nothing)
     Dim toDelete As Collection
-    Dim ent As Object
-    Dim item As Variant
+    Dim ent As Object, lyr As Object
+    Dim item As Variant, hnd As String
     If Not CSA_HostReady() Then Exit Sub
     Set toDelete = New Collection
 
     For Each ent In ThisDrawing.ModelSpace
-        If CSA_IsPreview(ent) Then toDelete.Add ent
+        If CSA_IsPreview(ent) Then
+            If onlyHandles Is Nothing Then
+                toDelete.Add ent
+            Else
+                hnd = ""
+                On Error Resume Next
+                hnd = CStr(ent.Handle)
+                On Error GoTo 0
+                If Len(hnd) > 0 Then
+                    If onlyHandles.Exists(hnd) Then toDelete.Add ent
+                End If
+            End If
+        End If
     Next ent
+
+    ' Verify every layer holding old preview entities is on/thawed/unlocked first.
+    For Each item In toDelete
+        Set lyr = ThisDrawing.Layers.Item(CStr(item.Layer))
+        If lyr.Lock Or lyr.Freeze Or Not lyr.LayerOn Then
+            Err.Raise vbObjectError + 412, "CSA Stair", _
+                      "A previous preview is on an off/frozen/locked layer. Preview was retained."
+        End If
+    Next item
 
     For Each item In toDelete
         item.Delete

@@ -63,8 +63,14 @@ Public Function CSA_RenderSectionBitmap(ByRef v As CSAStairInput, _
     DrawGridBackground canvas, widthPx, heightPx
 
     mark = Trim$(v.SectionMark)
-    If Len(mark) = 0 Then mark = "A"
-    DrawPanelTitle canvas, widthPx, CSA_Tr("PV_SEC") & " " & mark & " - " & mark
+    If Len(mark) = 0 Then mark = "1-1"
+    DrawPanelTitle canvas, widthPx, CSA_Tr("PV_SEC") & " " & mark
+
+    If v.HasExcelCoords And v.ExcelPointCount = 24 Then
+        DrawExcel24SectionCanvas canvas, v, widthPx, heightPx
+        Set CSA_RenderSectionBitmap = CSA_EndCanvasToPicture(canvas)
+        Exit Function
+    End If
 
     If Not CSA_ValidateInput(v, msg) Then
         CSA_CanvasText canvas, widthPx \ 2, heightPx \ 2 - 8, msg, CLR_REBAR, 13, True, CSA_ALIGN_CENTER
@@ -518,4 +524,102 @@ Private Sub DrawArrowH(ByRef canvas As CSA_GdiCanvas, ByVal xStart As Long, ByVa
     CSA_CanvasLine canvas, xEnd, y, xEnd + dirSign * 7, y - 4, CLR_TITLE, 2
     CSA_CanvasLine canvas, xEnd, y, xEnd + dirSign * 7, y + 4, CLR_TITLE, 2
     CSA_CanvasText canvas, (xStart + xEnd) \ 2, y - 15, label, CLR_TITLE, 11, True, CSA_ALIGN_CENTER
+End Sub
+
+Private Sub DrawExcel24SectionCanvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSAStairInput, _
+                                     ByVal widthPx As Long, ByVal heightPx As Long)
+    Dim vPrev As CSAStairInput, m As CSASectionModel
+    Dim issue As String, preflightOk As Boolean
+    Dim padL As Long, padR As Long, padT As Long, padB As Long
+    Dim drawW As Double, drawH As Double, spanX As Double, spanY As Double
+    Dim sc As Double, ox As Double, oy As Double
+    Dim i As Long, k As Long, x1 As Long, y1 As Long, x2 As Long, y2 As Long
+    Dim colr As Long, penW As Long, rPx As Long, badge As String
+
+    vPrev = v
+    vPrev.InsertX = 0#: vPrev.InsertY = 0#
+    preflightOk = CSA_ValidateSectionPreflight(vPrev, issue)
+    If Not preflightOk Then vPrev.PreviewRebar = False
+    CSA_BuildSectionModel vPrev, m
+
+    padL = 42: padR = 54: padT = 36: padB = 46
+    drawW = widthPx - padL - padR
+    drawH = heightPx - padT - padB
+    If drawW < 40 Then drawW = 40
+    If drawH < 40 Then drawH = 40
+
+    spanX = m.maxX - m.minX
+    spanY = m.maxY - m.minY
+    If spanX < 1# Then spanX = 1000#
+    If spanY < 1# Then spanY = 1000#
+    sc = drawW / spanX
+    If (drawH / spanY) < sc Then sc = drawH / spanY
+    sc = sc * 0.88
+    ox = padL + (drawW - spanX * sc) * 0.5 - m.minX * sc
+    oy = padT + (drawH + spanY * sc) * 0.5 + m.minY * sc
+
+    ' 1. Elevation guides
+    For i = 0 To m.levelCount - 1
+        x1 = CLng(ox + m.levels(i).xLeft * sc)
+        x2 = CLng(ox + m.levels(i).xRight * sc)
+        y1 = CLng(oy - m.levels(i).y * sc)
+        CSA_CanvasLine canvas, x1, y1, x2, y1, CLR_GUIDE, 1, CSA_PEN_DASH
+        CSA_CanvasText canvas, x2 + 3, y1 - 12, m.levels(i).elevText, CLR_TEXT, 10, True, CSA_ALIGN_LEFT
+    Next i
+
+    ' 2. Polylines (concrete outline + v5.6 rebar bars & neck stirrups)
+    For i = 0 To m.polyCount - 1
+        If m.polys(i).layerName = CSA_LAYER_REBAR Or m.polys(i).layerName = CSA_LAYER_TIE Then
+            colr = CLR_REBAR: penW = 2
+        Else
+            colr = CLR_CONCRETE: penW = 2
+        End If
+        For k = 0 To m.polys(i).ptCount - 2
+            x1 = CLng(ox + m.polys(i).xs(k) * sc)
+            y1 = CLng(oy - m.polys(i).ys(k) * sc)
+            x2 = CLng(ox + m.polys(i).xs(k + 1) * sc)
+            y2 = CLng(oy - m.polys(i).ys(k + 1) * sc)
+            CSA_CanvasLine canvas, x1, y1, x2, y2, colr, penW
+        Next k
+        If m.polys(i).closed And m.polys(i).ptCount >= 3 Then
+            k = m.polys(i).ptCount - 1
+            x1 = CLng(ox + m.polys(i).xs(k) * sc)
+            y1 = CLng(oy - m.polys(i).ys(k) * sc)
+            x2 = CLng(ox + m.polys(i).xs(0) * sc)
+            y2 = CLng(oy - m.polys(i).ys(0) * sc)
+            CSA_CanvasLine canvas, x1, y1, x2, y2, colr, penW
+        End If
+    Next i
+
+    ' 3. Solid 1.5*d transverse & neck corner dots
+    For i = 0 To m.dotCount - 1
+        x1 = CLng(ox + m.dots(i).cx * sc)
+        y1 = CLng(oy - m.dots(i).cy * sc)
+        rPx = CLng(1.5 * m.dots(i).trueDiamMm * 0.5 * sc)
+        If rPx < 2 Then rPx = 2
+        CSA_CanvasCircle canvas, x1, y1, rPx, CLR_REBAR, CLR_REBAR
+    Next i
+
+    ' 4. Schematic callout stems & mark badges
+    For i = 0 To m.calloutCount - 1
+        x1 = CLng(ox + m.callouts(i).targetX * sc)
+        y1 = CLng(oy - m.callouts(i).targetY * sc)
+        x2 = CLng(ox + m.callouts(i).shelfX * sc)
+        y2 = CLng(oy - m.callouts(i).shelfY * sc)
+        CSA_CanvasLine canvas, x1, y1, x1, y2, CLR_DIM, 1
+        CSA_CanvasLine canvas, x1, y2, x2, y2, CLR_DIM, 1
+        CSA_CanvasText canvas, x2, y2 - 11, "#" & m.callouts(i).markText, CLR_DIM, 9, True, _
+                       IIf(m.callouts(i).isRight, CSA_ALIGN_LEFT, CSA_ALIGN_RIGHT)
+    Next i
+
+    ' 5. Overall width & rise summary dimensions + support / preflight footer
+    DrawDimH canvas, CLng(ox + m.minX * sc), CLng(ox + m.maxX * sc), heightPx - 24, _
+             Format$(spanX, "0") & " mm (Excel 24-pt)"
+    If Not preflightOk Then
+        badge = issue
+        If Len(badge) > 78 Then badge = Left$(badge, 75) & "..."
+        CSA_CanvasText canvas, widthPx \ 2, heightPx - 14, badge, CLR_REBAR, 10, True, CSA_ALIGN_CENTER
+    Else
+        CSA_CanvasText canvas, widthPx \ 2, heightPx - 14, v.SupportSummary, CLR_TITLE, 10, False, CSA_ALIGN_CENTER
+    End If
 End Sub

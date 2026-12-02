@@ -1,115 +1,239 @@
 Attribute VB_Name = "modCSAStairSectionDraw"
 Option Explicit
 
-' ActiveX renderer for CSASectionModel (concrete, hatch, dimensions, elevations,
-' rebar longitudinal bars, transverse rebar dots, polyline callouts & CSA blocks).
+' ActiveX renderer for CSASectionModel with 1:1 Lisp v5.6 parity:
+' - Transactional StartUndoMark / EndUndoMark with full rollback on error
+' - Real CSA blocks (Cao do 0.25, Daucat 0.01, CSA_Sohieu-KCthep 1.0) on both
+'   Preview and Final (with vector fallback only when a block is missing)
+' - R4 rounded neck stirrup bulges and solid filled 1.5*d LWPOLYLINE dots
+' - DK-KC Arial StyleName override, ReverseNote for right-side labels, exact NoteShift
+' - 144-candidate collision avoidance + guaranteed outer-row fallback against
+'   ModelSpace entities and planned rebar/dots
+' - Explicit DotBlank circle (with leader trimmed to radius) and ArchTick marker
+' - GetBoundingBox-centered Title + MAT CAT + Daucat caption
 
 Private Const PI_HALF As Double = 1.5707963267949
+Private Const ARCH_HALF_FACTOR As Double = 0.353553390593274 ' sqrt(2)/4
+Private Const COL_MARGIN As Double = 20#
+Private Const COL_GRID_STEP As Double = 200#
 
-Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boolean)
+Private Type CSASecObstacle
+    isBox As Boolean
+    x1 As Double
+    y1 As Double
+    x2 As Double
+    y2 As Double
+End Type
+
+Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boolean, _
+                                Optional ByVal excludedHandles As Object = Nothing)
     Dim m As CSASectionModel
-    Dim doc As Object, space As Object
+    Dim doc As Object, space As Object, created As Collection
     Dim i As Long, targetLayer As String, allowCreate As Boolean
     Dim hasCaoDo As Boolean, hasDaucat As Boolean, hasBarNote As Boolean, hasDimStyle As Boolean
+    Dim arialStyle As String, appTag As String
+    Dim dimTextH As Double, firstDim As Object, dObj As Object
+    Dim obs() As CSASecObstacle, obsCount As Long, obsCap As Long
+    Dim undoStarted As Boolean, stage As String
+    Dim errNum As Long, errText As String, item As Variant
+    Dim dotSize As Double, tickSize As Double, draftIdx As Long, baseDraftY As Double
 
     If Not CSA_HostReady() Then Exit Sub
-    Set doc = CSA_CadDocument()
-    Set space = doc.ModelSpace
-    allowCreate = v.CreateLayers
 
+    stage = "Section: build geometry model"
     CSA_BuildSectionModel v, m
 
+    Set doc = CSA_CadDocument()
+    Set space = doc.ModelSpace
+    Set created = New Collection
+    allowCreate = v.CreateLayers
+    appTag = IIf(isPreview, CSA_PREVIEW_APP, CSA_FINAL_APP)
+    dotSize = IIf(v.DotBlankSizeMm > 0#, v.DotBlankSizeMm, 60#)
+    tickSize = IIf(v.TickSizeMm > 0#, v.TickSizeMm, 100#)
+
+    On Error GoTo Failed
+
+    stage = "Section: prepare layers & UndoMark"
     If isPreview Then
         CSA_EnsureLayer CSA_LAYER_PREVIEW, 4, True
     Else
         PrepareFinalSectionLayers m, allowCreate
     End If
+    EnsureRegisteredApp doc, appTag
 
     hasCaoDo = SecBlockExists(doc, "Cao do")
     hasDaucat = SecBlockExists(doc, "Daucat")
     hasBarNote = SecBlockExists(doc, "CSA_Sohieu-KCthep")
     hasDimStyle = SecDimStyleExists(doc, v.DimStyleName)
+    arialStyle = CSA_ResolveArialStyle(doc)
 
-    ' 1. Polylines (concrete outlines, rebar longitudinal bars, neck stirrups, callout leaders)
+    doc.StartUndoMark
+    undoStarted = True
+
+    ' 1. Concrete & structural polylines (non-rebar first so they exist before obstacles)
+    stage = "Concrete: draw outlines"
     For i = 0 To m.polyCount - 1
-        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.polys(i).layerName)
-        DrawSecPoly space, m.polys(i), targetLayer, isPreview
+        If m.polys(i).layerName <> CSA_LAYER_REBAR And m.polys(i).layerName <> CSA_LAYER_TIE Then
+            targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.polys(i).layerName)
+            DrawSecPoly space, m.polys(i), targetLayer, appTag, created
+        End If
     Next i
 
-    ' 2. Lines (hatch strokes, elevation guides, 200mm short dim feet, arch ticks)
-    For i = 0 To m.lineCount - 1
-        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.lines(i).layerName)
-        DrawSecLine space, m.lines(i), targetLayer, isPreview
-    Next i
-
-    ' 3. Circles (transverse rebar dots & Dot blank hollow circles)
-    For i = 0 To m.circleCount - 1
-        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.circles(i).layerName)
-        DrawSecCircle space, m.circles(i), targetLayer, isPreview
-    Next i
-
-    ' 4. Elevation blocks (Cao do scale 0.25 or vector triangle fallback)
-    For i = 0 To m.levelCount - 1
-        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.levels(i).layerName)
-        DrawSecLevel space, m.levels(i), targetLayer, isPreview, hasCaoDo
-    Next i
-
-    ' 5. Rebar notes (CSA_Sohieu-KCthep scale 1.0 or clean circle+text fallback)
-    For i = 0 To m.noteCount - 1
-        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.notes(i).layerName)
-        DrawSecBarNote space, m.notes(i), targetLayer, isPreview, hasBarNote
-    Next i
-
-    ' 6. Section title & MAT CAT texts
-    For i = 0 To m.textCount - 1
-        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.texts(i).layerName)
-        DrawSecText space, m.texts(i), targetLayer, isPreview
-    Next i
-
-    ' 7. Section symbol (Daucat scale 0.01 or vector fallback)
-    If m.cutSym.enabled Then
-        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.cutSym.layerName)
-        DrawSecCutSym space, m.cutSym, targetLayer, isPreview, hasDaucat
+    ' 2. Caption (GetBoundingBox-centered Title + MAT CAT + Daucat 0.01)
+    stage = "Caption: title and Daucat"
+    If m.caption.enabled Then
+        DrawSecCaption space, doc, m.caption, isPreview, hasDaucat, arialStyle, appTag, created
     End If
 
-    ' 8. Native AutoCAD dimensions (suppressed native ext lines; 200mm short feet already drawn)
+    ' 3. Native AutoCAD dimensions (suppressed ext lines) + 200mm short feet + hatch lines
+    stage = "Concrete: dimensions and short feet"
     For i = 0 To m.dimCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.dims(i).layerName)
-        DrawSecDim space, m.dims(i), targetLayer, isPreview, v.DimStyleName, hasDimStyle
+        Set dObj = DrawSecDim(space, m.dims(i), targetLayer, v.DimStyleName, hasDimStyle, appTag, created)
+        If firstDim Is Nothing And Not dObj Is Nothing Then Set firstDim = dObj
     Next i
+    For i = 0 To m.lineCount - 1
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.lines(i).layerName)
+        DrawSecLine space, m.lines(i), targetLayer, appTag, created
+    Next i
+
+    dimTextH = ResolveDimTextHeight(doc, v.DimStyleName, firstDim)
+
+    ' 4. Elevation horizontal guides (01-CSA-Grid) + Cao do blocks (11-CSA-Cao Do, scale 0.25)
+    stage = "Elevations: guides and Cao do"
+    For i = 0 To m.levelCount - 1
+        DrawSecLevel space, doc, m.levels(i), isPreview, hasCaoDo, arialStyle, appTag, created
+    Next i
+
+    ' 5. Collect collision obstacles before rebar callouts (ModelSpace + planned rebar & dots)
+    If m.calloutCount > 0 Then
+        stage = "Rebar: collect collision obstacles"
+        obsCount = 0: obsCap = 0
+        CollectModelSpaceObstacles space, excludedHandles, obs, obsCount, obsCap
+        AddModelDimLineObstacles m, obs, obsCount, obsCap
+        AddModelPlannedObstacles m, obs, obsCount, obsCap
+    End If
+
+    ' 6. Rebar polylines (longitudinal bars & R4 rounded neck stirrups with bulges)
+    stage = "Rebar: draw longitudinal bars & stirrups"
+    For i = 0 To m.polyCount - 1
+        If m.polys(i).layerName = CSA_LAYER_REBAR Or m.polys(i).layerName = CSA_LAYER_TIE Then
+            targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.polys(i).layerName)
+            DrawSecPoly space, m.polys(i), targetLayer, appTag, created
+        End If
+    Next i
+
+    ' 7. Solid filled 1.5*d LWPOLYLINE transverse & neck corner dots
+    stage = "Rebar: draw solid transverse dots"
+    For i = 0 To m.dotCount - 1
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.dots(i).layerName)
+        DrawSolidRebarDot space, m.dots(i), targetLayer, appTag, created
+    Next i
+
+    ' 8. Rebar callouts (CSA_Sohieu-KCthep 1.0, Arial DK-KC, ReverseNote, collision avoidance)
+    stage = "Rebar: place callouts and markers"
+    For i = 0 To m.calloutCount - 1
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.callouts(i).layerName)
+        DrawSecCallout space, doc, m.callouts(i), targetLayer, hasBarNote, arialStyle, _
+                       dimTextH, dotSize, tickSize, appTag, created, obs, obsCount, obsCap
+    Next i
+
+    ' 9. Footer / auxiliary texts (Arial style, scaled to DimStyle text height for draft notes)
+    stage = "Section: footer notes"
+    draftIdx = 0
+    For i = 0 To m.textCount - 1
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.texts(i).layerName)
+        If m.texts(i).layerName = CSA_LAYER_NOTE And Not m.texts(i).centered Then
+            If draftIdx = 0 Then baseDraftY = m.texts(i).y
+            DrawSecTextAt space, m.texts(i).x, baseDraftY - CDbl(draftIdx) * 2# * dimTextH, _
+                          dimTextH, m.texts(i).caption, targetLayer, False, arialStyle, appTag, created
+            draftIdx = draftIdx + 1
+        Else
+            DrawSecTextAt space, m.texts(i).x, m.texts(i).y, m.texts(i).height, _
+                          m.texts(i).caption, targetLayer, m.texts(i).centered, arialStyle, appTag, created
+        End If
+    Next i
+
+    doc.EndUndoMark
+    undoStarted = False
+    Exit Sub
+
+Failed:
+    errNum = Err.Number
+    errText = Err.Description
+    On Error Resume Next
+    For i = created.Count To 1 Step -1
+        Set item = created.Item(i)
+        If Not item Is Nothing Then item.Delete
+    Next i
+    If undoStarted Then doc.EndUndoMark
+    On Error GoTo 0
+    Err.Raise errNum, "CSA Section Draw", "Section stopped at [" & stage & "]: " & errText
 End Sub
 
+' =============================================================================
+' LAYER & XDATA PREPARATION
+' =============================================================================
 Private Sub PrepareFinalSectionLayers(ByRef m As CSASectionModel, ByVal allowCreate As Boolean)
     Dim i As Long
     CSA_EnsureLayer CSA_LAYER_CONCRETE, CSA_DefaultLayerColor(CSA_LAYER_CONCRETE), allowCreate
+    CSA_EnsureLayer CSA_LAYER_TEXT, CSA_DefaultLayerColor(CSA_LAYER_TEXT), allowCreate
     For i = 0 To m.polyCount - 1
         CSA_EnsureLayer m.polys(i).layerName, CSA_DefaultLayerColor(m.polys(i).layerName), allowCreate
     Next i
     For i = 0 To m.lineCount - 1
         CSA_EnsureLayer m.lines(i).layerName, CSA_DefaultLayerColor(m.lines(i).layerName), allowCreate
     Next i
-    For i = 0 To m.circleCount - 1
-        CSA_EnsureLayer m.circles(i).layerName, CSA_DefaultLayerColor(m.circles(i).layerName), allowCreate
+    For i = 0 To m.dotCount - 1
+        CSA_EnsureLayer m.dots(i).layerName, CSA_DefaultLayerColor(m.dots(i).layerName), allowCreate
     Next i
     For i = 0 To m.levelCount - 1
-        CSA_EnsureLayer m.levels(i).layerName, CSA_DefaultLayerColor(m.levels(i).layerName), allowCreate
+        CSA_EnsureLayer m.levels(i).guideLayer, CSA_DefaultLayerColor(m.levels(i).guideLayer), allowCreate
+        CSA_EnsureLayer m.levels(i).blockLayer, CSA_DefaultLayerColor(m.levels(i).blockLayer), allowCreate
     Next i
-    For i = 0 To m.noteCount - 1
-        CSA_EnsureLayer m.notes(i).layerName, CSA_DefaultLayerColor(m.notes(i).layerName), allowCreate
+    For i = 0 To m.calloutCount - 1
+        CSA_EnsureLayer m.callouts(i).layerName, CSA_DefaultLayerColor(m.callouts(i).layerName), allowCreate
     Next i
     For i = 0 To m.textCount - 1
         CSA_EnsureLayer m.texts(i).layerName, CSA_DefaultLayerColor(m.texts(i).layerName), allowCreate
     Next i
-    If m.cutSym.enabled Then
-        CSA_EnsureLayer m.cutSym.layerName, CSA_DefaultLayerColor(m.cutSym.layerName), allowCreate
+    If m.caption.enabled And m.caption.showSymbol Then
+        CSA_EnsureLayer CSA_LAYER_SYMBOL, CSA_DefaultLayerColor(CSA_LAYER_SYMBOL), allowCreate
     End If
     For i = 0 To m.dimCount - 1
         CSA_EnsureLayer m.dims(i).layerName, CSA_DefaultLayerColor(m.dims(i).layerName), allowCreate
     Next i
 End Sub
 
+Private Sub EnsureRegisteredApp(ByVal doc As Object, ByVal appName As String)
+    Dim app As Object
+    On Error Resume Next
+    Set app = doc.RegisteredApplications.Item(appName)
+    On Error GoTo 0
+    If app Is Nothing Then doc.RegisteredApplications.Add appName
+End Sub
+
+Private Sub TrackEntity(ByVal ent As Object, ByVal layerName As String, _
+                        ByVal appTag As String, ByVal created As Collection)
+    Dim codes(0 To 1) As Integer, values(0 To 1) As Variant
+    ent.Layer = layerName
+    ent.color = 256
+    ent.Linetype = "ByLayer"
+    ent.Lineweight = -1
+    codes(0) = 1001: values(0) = appTag
+    codes(1) = 1000: values(1) = "v5.6"
+    On Error Resume Next
+    ent.SetXData codes, values
+    On Error GoTo 0
+    created.Add ent
+End Sub
+
+' =============================================================================
+' PRIMITIVES: POLYLINES (WITH BULGES), LINES, SOLID 1.5*d DOTS, TEXT, DIMS
+' =============================================================================
 Private Sub DrawSecPoly(ByVal space As Object, ByRef p As CSASecPoly, _
-                        ByVal layerName As String, ByVal isPreview As Boolean)
+                        ByVal layerName As String, ByVal appTag As String, _
+                        ByVal created As Collection)
     Dim coords() As Double, i As Long, ent As Object
     If p.ptCount < 2 Then Exit Sub
     ReDim coords(0 To p.ptCount * 2 - 1)
@@ -119,106 +243,67 @@ Private Sub DrawSecPoly(ByVal space As Object, ByRef p As CSASecPoly, _
     Next i
     Set ent = space.AddLightWeightPolyline(coords)
     ent.Closed = p.closed
-    ApplySecByLayer ent, layerName, isPreview
+    For i = 0 To p.ptCount - 1
+        If Abs(p.bulges(i)) > 0.000001 Then
+            ent.SetBulge i, p.bulges(i)
+        End If
+    Next i
+    TrackEntity ent, layerName, appTag, created
 End Sub
 
 Private Sub DrawSecLine(ByVal space As Object, ByRef seg As CSASecLine, _
-                        ByVal layerName As String, ByVal isPreview As Boolean)
+                        ByVal layerName As String, ByVal appTag As String, _
+                        ByVal created As Collection)
     Dim ent As Object
     Set ent = space.AddLine(CSA_Point3D(seg.x1, seg.y1, 0#), CSA_Point3D(seg.x2, seg.y2, 0#))
-    ApplySecByLayer ent, layerName, isPreview
+    TrackEntity ent, layerName, appTag, created
 End Sub
 
-Private Sub DrawSecCircle(ByVal space As Object, ByRef c As CSASecCircle, _
-                          ByVal layerName As String, ByVal isPreview As Boolean)
-    Dim ent As Object
-    Set ent = space.AddCircle(CSA_Point3D(c.cx, c.cy, 0#), c.radius)
-    ApplySecByLayer ent, layerName, isPreview
-    ' Solid visual accent for transverse rebar dots (small inner ring)
-    If c.filled And c.radius > 2# Then
-        Set ent = space.AddCircle(CSA_Point3D(c.cx, c.cy, 0#), c.radius * 0.45)
-        ApplySecByLayer ent, layerName, isPreview
-    End If
+Private Sub DrawSolidRebarDot(ByVal space As Object, ByRef dot As CSASecDot, _
+                              ByVal layerName As String, ByVal appTag As String, _
+                              ByVal created As Collection)
+    ' Exact port of csar:dot: closed 2-vertex LWPOLYLINE with bulge=1.0 and ConstantWidth=drawD/2.
+    Dim drawDiam As Double, coords(0 To 3) As Double, ent As Object
+    drawDiam = 1.5 * dot.trueDiamMm
+    If drawDiam <= 0.001 Then drawDiam = 12#
+    coords(0) = dot.cx - drawDiam * 0.25: coords(1) = dot.cy
+    coords(2) = dot.cx + drawDiam * 0.25: coords(3) = dot.cy
+    Set ent = space.AddLightWeightPolyline(coords)
+    ent.Closed = True
+    ent.SetBulge 0, 1#
+    ent.SetBulge 1, 1#
+    ent.ConstantWidth = drawDiam * 0.5
+    TrackEntity ent, layerName, appTag, created
 End Sub
 
-Private Sub DrawSecLevel(ByVal space As Object, ByRef lv As CSASecLevel, _
-                         ByVal layerName As String, ByVal isPreview As Boolean, _
-                         ByVal hasCaoDo As Boolean)
+Private Function DrawSecTextAt(ByVal space As Object, ByVal x As Double, ByVal y As Double, _
+                               ByVal height As Double, ByVal caption As String, _
+                               ByVal layerName As String, ByVal centered As Boolean, _
+                               ByVal arialStyle As String, ByVal appTag As String, _
+                               ByVal created As Collection) As Object
     Dim ent As Object, pt As Variant
-    pt = CSA_Point3D(lv.x, lv.y, 0#)
-    If hasCaoDo And Not isPreview Then
-        On Error GoTo FallbackLevel
-        Set ent = CSA_InsertElevation(pt, lv.elevText, 0.25)
-        Exit Sub
+    pt = CSA_Point3D(x, y, 0#)
+    Set ent = space.AddText(caption, pt, height)
+    If Len(arialStyle) > 0 Then
+        On Error Resume Next
+        ent.StyleName = arialStyle
+        On Error GoTo 0
     End If
-FallbackLevel:
-    On Error GoTo 0
-    Set ent = space.AddLine(CSA_Point3D(lv.x, lv.y, 0#), CSA_Point3D(lv.x - 90#, lv.y + 110#, 0#))
-    ApplySecByLayer ent, layerName, isPreview
-    Set ent = space.AddLine(CSA_Point3D(lv.x, lv.y, 0#), CSA_Point3D(lv.x + 90#, lv.y + 110#, 0#))
-    ApplySecByLayer ent, layerName, isPreview
-    Set ent = space.AddLine(CSA_Point3D(lv.x - 90#, lv.y + 110#, 0#), CSA_Point3D(lv.x + 90#, lv.y + 110#, 0#))
-    ApplySecByLayer ent, layerName, isPreview
-    Set ent = space.AddText(lv.elevText, CSA_Point3D(lv.x - 80#, lv.y + 140#, 0#), 110#)
-    ApplySecByLayer ent, layerName, isPreview
-End Sub
-
-Private Sub DrawSecBarNote(ByVal space As Object, ByRef bn As CSASecBarNote, _
-                           ByVal layerName As String, ByVal isPreview As Boolean, _
-                           ByVal hasBarNote As Boolean)
-    Dim ent As Object, pt As Variant, circX As Double
-    pt = CSA_Point3D(bn.x, bn.y, 0#)
-    If hasBarNote And Not isPreview Then
-        On Error GoTo FallbackNote
-        Set ent = CSA_InsertBarNote(pt, bn.markText, bn.barSpecText, 1#)
-        Exit Sub
-    End If
-FallbackNote:
-    On Error GoTo 0
-    circX = bn.x + IIf(bn.rightAligned, -200#, 220#)
-    Set ent = space.AddCircle(CSA_Point3D(circX, bn.y + 45#, 0#), 65#)
-    ApplySecByLayer ent, layerName, isPreview
-    Set ent = space.AddText(bn.markText, CSA_Point3D(circX - 25#, bn.y + 10#, 0#), 80#)
-    ApplySecByLayer ent, layerName, isPreview
-    Set ent = space.AddText(bn.barSpecText, CSA_Point3D(bn.x - 160#, bn.y + 10#, 0#), 80#)
-    ApplySecByLayer ent, layerName, isPreview
-End Sub
-
-Private Sub DrawSecText(ByVal space As Object, ByRef t As CSASecText, _
-                        ByVal layerName As String, ByVal isPreview As Boolean)
-    Dim ent As Object, pt As Variant
-    pt = CSA_Point3D(t.x, t.y, 0#)
-    Set ent = space.AddText(t.caption, pt, t.height)
-    If t.centered Then
+    If centered Then
         On Error Resume Next
         ent.Alignment = 1 ' acAlignmentCenter
         ent.TextAlignmentPoint = pt
         On Error GoTo 0
     End If
-    ApplySecByLayer ent, layerName, isPreview
-End Sub
+    TrackEntity ent, layerName, appTag, created
+    ent.Update
+    Set DrawSecTextAt = ent
+End Function
 
-Private Sub DrawSecCutSym(ByVal space As Object, ByRef sym As CSASecCutSym, _
-                          ByVal layerName As String, ByVal isPreview As Boolean, _
-                          ByVal hasDaucat As Boolean)
-    Dim ent As Object, pt As Variant
-    pt = CSA_Point3D(sym.x, sym.y, 0#)
-    If hasDaucat And Not isPreview Then
-        On Error GoTo FallbackCut
-        Set ent = CSA_InsertSectionSymbol(pt, sym.mark, 0.01)
-        Exit Sub
-    End If
-FallbackCut:
-    On Error GoTo 0
-    Set ent = space.AddCircle(pt, 95#)
-    ApplySecByLayer ent, layerName, isPreview
-    Set ent = space.AddText(sym.mark, CSA_Point3D(sym.x - 35#, sym.y - 45#, 0#), 100#)
-    ApplySecByLayer ent, layerName, isPreview
-End Sub
-
-Private Sub DrawSecDim(ByVal space As Object, ByRef d As CSASecDim, _
-                       ByVal layerName As String, ByVal isPreview As Boolean, _
-                       ByVal styleName As String, ByVal hasDimStyle As Boolean)
+Private Function DrawSecDim(ByVal space As Object, ByRef d As CSASecDim, _
+                            ByVal layerName As String, ByVal styleName As String, _
+                            ByVal hasDimStyle As Boolean, ByVal appTag As String, _
+                            ByVal created As Collection) As Object
     Dim ent As Object
     If d.kind = "A" Then
         Set ent = space.AddDimAligned(CSA_Point3D(d.x1, d.y1, 0#), _
@@ -244,17 +329,600 @@ Private Sub DrawSecDim(ByVal space As Object, ByRef d As CSASecDim, _
     ent.ExtLine1Suppress = True
     ent.ExtLine2Suppress = True
     On Error GoTo 0
-    ApplySecByLayer ent, layerName, isPreview
+    TrackEntity ent, layerName, appTag, created
     ent.Update
+    Set DrawSecDim = ent
+End Function
+
+' =============================================================================
+' ELEVATIONS & CAPTION (EXACT LISP v5.6 BOUNDING-BOX CENTERING)
+' =============================================================================
+Private Sub DrawSecLevel(ByVal space As Object, ByVal doc As Object, ByRef lv As CSASecLevel, _
+                         ByVal isPreview As Boolean, ByVal hasCaoDo As Boolean, _
+                         ByVal arialStyle As String, ByVal appTag As String, _
+                         ByVal created As Collection)
+    Dim gLayer As String, bLayer As String, lnObj As Object, blkObj As Object
+    gLayer = IIf(isPreview, CSA_LAYER_PREVIEW, lv.guideLayer)
+    bLayer = IIf(isPreview, CSA_LAYER_PREVIEW, lv.blockLayer)
+
+    Set lnObj = space.AddLine(CSA_Point3D(lv.xLeft, lv.y, 0#), CSA_Point3D(lv.xRight, lv.y, 0#))
+    TrackEntity lnObj, gLayer, appTag, created
+
+    If hasCaoDo Then
+        On Error GoTo FallbackLevel
+        Set blkObj = InsertSectionBlock(space, "Cao do", bLayer, CSA_Point3D(lv.xRight, lv.y, 0#), _
+                                        0.25, Array("%%P0.000"), Array(lv.elevText), appTag, created)
+        Exit Sub
+    End If
+FallbackLevel:
+    On Error GoTo 0
+    Set lnObj = space.AddLine(CSA_Point3D(lv.xRight, lv.y, 0#), CSA_Point3D(lv.xRight - 90#, lv.y + 110#, 0#))
+    TrackEntity lnObj, bLayer, appTag, created
+    Set lnObj = space.AddLine(CSA_Point3D(lv.xRight, lv.y, 0#), CSA_Point3D(lv.xRight + 90#, lv.y + 110#, 0#))
+    TrackEntity lnObj, bLayer, appTag, created
+    Set lnObj = space.AddLine(CSA_Point3D(lv.xRight - 90#, lv.y + 110#, 0#), CSA_Point3D(lv.xRight + 90#, lv.y + 110#, 0#))
+    TrackEntity lnObj, bLayer, appTag, created
+    DrawSecTextAt space, lv.xRight - 80#, lv.y + 140#, 110#, lv.elevText, bLayer, False, arialStyle, appTag, created
 End Sub
 
-Private Sub ApplySecByLayer(ByVal ent As Object, ByVal layerName As String, ByVal isPreview As Boolean)
-    ent.Layer = layerName
-    ent.color = 256
-    ent.Linetype = "ByLayer"
-    ent.Lineweight = -1
-    If isPreview Then CSA_MarkPreview ent
+Private Sub DrawSecCaption(ByVal space As Object, ByVal doc As Object, ByRef cap As CSASecCaption, _
+                           ByVal isPreview As Boolean, ByVal hasDaucat As Boolean, _
+                           ByVal arialStyle As String, ByVal appTag As String, _
+                           ByVal created As Collection)
+    ' Exact port of csad:caption: Title centered by GetBoundingBox, followed by
+    ' "MAT CAT" (0.7*titleH) + Daucat (0.01) centered together with 0.5*titleH spacing.
+    Dim cx As Double, cy As Double, offY As Double
+    Dim txtLayer As String, symLayer As String
+    Dim mainObj As Object, prefObj As Object, symObj As Object
+    Dim pw As Double, sw As Double, totalW As Double
+    Dim circObj As Object, markObj As Object
+
+    txtLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_TEXT)
+    symLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_SYMBOL)
+
+    cx = (cap.minX + cap.maxX) * 0.5
+    offY = IIf(3# * cap.dimGap > 4# * cap.titleHeight, 3# * cap.dimGap, 4# * cap.titleHeight)
+    cy = cap.minY - offY
+
+    If Len(cap.titleText) > 0 Then
+        Set mainObj = DrawSecTextAt(space, cx, cy, cap.titleHeight, cap.titleText, _
+                                    txtLayer, False, arialStyle, appTag, created)
+        CenterObjectAt mainObj, cx, cy
+    End If
+
+    If cap.showSymbol Then
+        cy = cy - 1.6 * cap.titleHeight
+        Set prefObj = DrawSecTextAt(space, cx, cy, 0.7 * cap.titleHeight, "MAT CAT", _
+                                    txtLayer, False, arialStyle, appTag, created)
+        pw = ObjectWidth(prefObj)
+        If hasDaucat Then
+            On Error GoTo FallbackDaucat
+            Set symObj = InsertSectionBlock(space, "Daucat", symLayer, CSA_Point3D(cx, cy, 0#), _
+                                            0.01, Array("A"), Array(cap.sectionMark), appTag, created)
+            sw = ObjectWidth(symObj)
+            totalW = pw + sw + 0.5 * cap.titleHeight
+            CenterObjectAt prefObj, (cx - totalW * 0.5) + pw * 0.5, cy
+            CenterObjectAt symObj, (cx + totalW * 0.5) - sw * 0.5, cy
+            Exit Sub
+        End If
+FallbackDaucat:
+        On Error GoTo 0
+        sw = 2# * (0.48 * cap.titleHeight)
+        totalW = pw + sw + 0.5 * cap.titleHeight
+        CenterObjectAt prefObj, (cx - totalW * 0.5) + pw * 0.5, cy
+        Dim symCx As Double
+        symCx = (cx + totalW * 0.5) - sw * 0.5
+        Set circObj = space.AddCircle(CSA_Point3D(symCx, cy, 0#), sw * 0.5)
+        TrackEntity circObj, symLayer, appTag, created
+        Set markObj = DrawSecTextAt(space, symCx, cy, 0.5 * cap.titleHeight, cap.sectionMark, _
+                                    symLayer, False, arialStyle, appTag, created)
+        CenterObjectAt markObj, symCx, cy
+    End If
 End Sub
+
+Private Sub CenterObjectAt(ByVal obj As Object, ByVal targetX As Double, ByVal targetY As Double)
+    Dim lowArr As Variant, highArr As Variant, cx As Double, cy As Double
+    On Error Resume Next
+    obj.Update
+    obj.GetBoundingBox lowArr, highArr
+    cx = (CDbl(lowArr(0)) + CDbl(highArr(0))) * 0.5
+    cy = (CDbl(lowArr(1)) + CDbl(highArr(1))) * 0.5
+    obj.Move CSA_Point3D(cx, cy, 0#), CSA_Point3D(targetX, targetY, 0#)
+    obj.Update
+    On Error GoTo 0
+End Sub
+
+Private Function ObjectWidth(ByVal obj As Object) As Double
+    Dim lowArr As Variant, highArr As Variant
+    On Error Resume Next
+    obj.Update
+    obj.GetBoundingBox lowArr, highArr
+    ObjectWidth = CDbl(highArr(0)) - CDbl(lowArr(0))
+    On Error GoTo 0
+End Function
+
+' =============================================================================
+' REBAR CALLOUTS, ARIAL OVERRIDE, REVERSE-NOTE, COLLISION AVOIDANCE & MARKERS
+' =============================================================================
+Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co As CSASecCallout, _
+                           ByVal layerName As String, ByVal hasBarNote As Boolean, _
+                           ByVal arialStyle As String, ByVal dimTextH As Double, _
+                           ByVal dotSize As Double, ByVal tickSize As Double, _
+                           ByVal appTag As String, ByVal created As Collection, _
+                           ByRef obs() As CSASecObstacle, ByRef obsCount As Long, ByRef obsCap As Long)
+    Dim margin As Double, noteObj As Object, textAtt As Object
+    Dim lowArr As Variant, highArr As Variant, tLowArr As Variant, tHighArr As Variant
+    Dim revDx As Double, edgeX As Double, shX As Double, shY As Double
+    Dim colDx As Double, colDy As Double
+    Dim shelfY As Double, textMidX As Double, farX As Double
+    Dim p0 As CSAPt2D, p1 As CSAPt2D, p2 As CSAPt2D, p0Trim As CSAPt2D
+    Dim routeCoords(0 To 5) As Double, plObj As Object, circObj As Object
+    Dim halfTick As Double, tickCoords(0 To 3) As Double, tickObj As Object
+
+    margin = IIf(0.2 * dimTextH > 10#, 0.2 * dimTextH, 10#)
+
+    If hasBarNote Then
+        On Error GoTo FallbackCallout
+        Set noteObj = InsertSectionBlock(space, "CSA_Sohieu-KCthep", layerName, _
+                                         CSA_Point3D(co.shelfX, co.shelfY, 0#), 1#, _
+                                         Array("SH", "DK-KC"), Array(co.markText, co.barSpecText), _
+                                         appTag, created)
+        Set textAtt = FormatNoteArial(noteObj, co.barSpecText, arialStyle)
+        If Not textAtt Is Nothing Then
+            ' 1. ReverseNote when label sits to the RIGHT of its stem
+            If co.isRight Then
+                noteObj.GetBoundingBox lowArr, highArr
+                textAtt.GetBoundingBox tLowArr, tHighArr
+                revDx = CDbl(lowArr(0)) - margin - CDbl(tHighArr(0))
+                textAtt.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(revDx, 0#, 0#)
+                textAtt.Update
+                noteObj.Update
+            End If
+
+            ' 2. Exact shelf alignment (csar:note-shift)
+            noteObj.GetBoundingBox lowArr, highArr
+            textAtt.GetBoundingBox tLowArr, tHighArr
+            edgeX = IIf(co.isRight, CDbl(tLowArr(0)), CDbl(tHighArr(0)))
+            shX = co.shelfX - edgeX
+            shY = co.shelfY - (CDbl(tLowArr(1)) - margin)
+            noteObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(shX, shY, 0#)
+            noteObj.Update
+
+            ' 3. 144-candidate collision avoidance + guaranteed outer clear row
+            noteObj.GetBoundingBox lowArr, highArr
+            FindLabelShift CDbl(lowArr(0)), CDbl(lowArr(1)), CDbl(highArr(0)), CDbl(highArr(1)), _
+                           co.targetX, co.targetY, co.isRight, obs, obsCount, colDx, colDy
+            noteObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(colDx, colDy, 0#)
+            noteObj.Update
+
+            ' 4. Record final label bbox as obstacle and compute exact shelf route
+            noteObj.GetBoundingBox lowArr, highArr
+            textAtt.GetBoundingBox tLowArr, tHighArr
+            AddObs obs, obsCount, obsCap, True, CDbl(lowArr(0)), CDbl(lowArr(1)), CDbl(highArr(0)), CDbl(highArr(1))
+
+            shelfY = CDbl(tLowArr(1)) - margin
+            textMidX = (CDbl(tLowArr(0)) + CDbl(tHighArr(0))) * 0.5
+            farX = IIf(co.targetX < textMidX, CDbl(tHighArr(0)), CDbl(tLowArr(0)))
+        Else
+            noteObj.GetBoundingBox lowArr, highArr
+            AddObs obs, obsCount, obsCap, True, CDbl(lowArr(0)), CDbl(lowArr(1)), CDbl(highArr(0)), CDbl(highArr(1))
+            shelfY = co.shelfY
+            farX = IIf(co.isRight, CDbl(highArr(0)), CDbl(lowArr(0)))
+        End If
+        GoTo DrawRouteAndMarker
+    End If
+
+FallbackCallout:
+    On Error GoTo 0
+    DrawFallbackBarNote space, co, layerName, arialStyle, dimTextH, margin, appTag, created, _
+                        obs, obsCount, obsCap, shelfY, farX
+
+DrawRouteAndMarker:
+    p0 = CSA_Pt(co.targetX, co.targetY)
+    p1 = CSA_Pt(co.targetX, shelfY)
+    p2 = CSA_Pt(farX, shelfY)
+    If co.isDot Then
+        p0Trim = CSA_AdvancePt(p0, p1, dotSize * 0.5)
+        Set circObj = space.AddCircle(CSA_Point3D(co.targetX, co.targetY, 0#), dotSize * 0.5)
+        TrackEntity circObj, layerName, appTag, created
+    Else
+        p0Trim = p0
+        halfTick = tickSize * ARCH_HALF_FACTOR
+        tickCoords(0) = co.targetX - halfTick: tickCoords(1) = co.targetY + halfTick
+        tickCoords(2) = co.targetX + halfTick: tickCoords(3) = co.targetY - halfTick
+        Set tickObj = space.AddLightWeightPolyline(tickCoords)
+        tickObj.Closed = False
+        tickObj.ConstantWidth = tickSize / 8#
+        TrackEntity tickObj, layerName, appTag, created
+    End If
+
+    routeCoords(0) = p0Trim.X: routeCoords(1) = p0Trim.Y
+    routeCoords(2) = p1.X: routeCoords(3) = p1.Y
+    routeCoords(4) = p2.X: routeCoords(5) = p2.Y
+    Set plObj = space.AddLightWeightPolyline(routeCoords)
+    plObj.Closed = False
+    TrackEntity plObj, layerName, appTag, created
+
+    AddObs obs, obsCount, obsCap, False, p0Trim.X, p0Trim.Y, p1.X, p1.Y
+    AddObs obs, obsCount, obsCap, False, p1.X, p1.Y, p2.X, p2.Y
+End Sub
+
+Private Function FormatNoteArial(ByVal noteObj As Object, ByVal valueText As String, _
+                                 ByVal arialStyle As String) As Object
+    ' Exact port of csar:format-note: override ONLY the inserted DK-KC attribute's StyleName.
+    Dim attrs As Variant, att As Variant
+    If Not noteObj.HasAttributes Then Exit Function
+    attrs = noteObj.GetAttributes
+    For Each att In attrs
+        If StrComp(CStr(att.TagString), "DK-KC", vbTextCompare) = 0 Then
+            If Len(arialStyle) > 0 Then
+                On Error Resume Next
+                att.StyleName = arialStyle
+                On Error GoTo 0
+            End If
+            att.TextString = valueText
+            att.Update
+            Set FormatNoteArial = att
+            Exit For
+        End If
+    Next att
+    noteObj.Update
+End Function
+
+Private Sub DrawFallbackBarNote(ByVal space As Object, ByRef co As CSASecCallout, _
+                                ByVal layerName As String, ByVal arialStyle As String, _
+                                ByVal dimTextH As Double, ByVal margin As Double, _
+                                ByVal appTag As String, ByVal created As Collection, _
+                                ByRef obs() As CSASecObstacle, ByRef obsCount As Long, ByRef obsCap As Long, _
+                                ByRef outShelfY As Double, ByRef outFarX As Double)
+    ' Clean vector fallback when CSA_Sohieu-KCthep block is missing from a bare DWG,
+    ' still obeying exact collision avoidance and shelf geometry.
+    Dim rCirc As Double, specW As Double, bx1 As Double, by1 As Double, bx2 As Double, by2 As Double
+    Dim colDx As Double, colDy As Double, circX As Double, textX As Double, baseY As Double
+    Dim circObj As Object, markObj As Object, specObj As Object
+
+    rCirc = IIf(dimTextH > 40#, dimTextH * 0.9, 55#)
+    specW = CDbl(Len(co.barSpecText)) * dimTextH * 0.65
+    If specW < 180# Then specW = 180#
+
+    baseY = co.shelfY + margin
+    If co.isRight Then
+        bx1 = co.shelfX
+        bx2 = co.shelfX + specW + margin + 2# * rCirc
+    Else
+        bx2 = co.shelfX
+        bx1 = co.shelfX - specW - margin - 2# * rCirc
+    End If
+    by1 = co.shelfY
+    by2 = baseY + 2# * rCirc
+
+    FindLabelShift bx1, by1, bx2, by2, co.targetX, co.targetY, co.isRight, obs, obsCount, colDx, colDy
+    bx1 = bx1 + colDx: bx2 = bx2 + colDx
+    by1 = by1 + colDy: by2 = by2 + colDy
+    baseY = baseY + colDy
+
+    If co.isRight Then
+        textX = bx1
+        circX = bx2 - rCirc
+        outFarX = bx1 + specW
+    Else
+        circX = bx1 + rCirc
+        textX = bx1 + 2# * rCirc + margin
+        outFarX = textX
+    End If
+    outShelfY = by1
+
+    Set circObj = space.AddCircle(CSA_Point3D(circX, baseY + rCirc * 0.6, 0#), rCirc)
+    TrackEntity circObj, layerName, appTag, created
+    Set markObj = DrawSecTextAt(space, circX, baseY + rCirc * 0.6, dimTextH * 0.9, co.markText, _
+                                layerName, False, arialStyle, appTag, created)
+    CenterObjectAt markObj, circX, baseY + rCirc * 0.6
+    Set specObj = DrawSecTextAt(space, textX, baseY, dimTextH, co.barSpecText, _
+                                layerName, False, arialStyle, appTag, created)
+    AddObs obs, obsCount, obsCap, True, bx1, by1, bx2, by2
+End Sub
+
+' =============================================================================
+' COLLISION OBSTACLES & 144-CANDIDATE + OUTER-ROW SEARCH (EXACT LISP v5.6)
+' =============================================================================
+Private Sub AddObs(ByRef obs() As CSASecObstacle, ByRef obsCount As Long, ByRef obsCap As Long, _
+                   ByVal isBox As Boolean, ByVal x1 As Double, ByVal y1 As Double, _
+                   ByVal x2 As Double, ByVal y2 As Double)
+    Dim newCap As Long
+    If obsCount >= obsCap Then
+        newCap = IIf(obsCap = 0, 128, obsCap * 2)
+        ReDim Preserve obs(0 To newCap - 1)
+        obsCap = newCap
+    End If
+    obs(obsCount).isBox = isBox
+    obs(obsCount).x1 = x1: obs(obsCount).y1 = y1
+    obs(obsCount).x2 = x2: obs(obsCount).y2 = y2
+    obsCount = obsCount + 1
+End Sub
+
+Private Sub AddBoxEdgesAsSegments(ByRef obs() As CSASecObstacle, ByRef obsCount As Long, ByRef obsCap As Long, _
+                                  ByVal lx As Double, ByVal ly As Double, ByVal hx As Double, ByVal hy As Double)
+    AddObs obs, obsCount, obsCap, False, lx, ly, hx, ly
+    AddObs obs, obsCount, obsCap, False, hx, ly, hx, hy
+    AddObs obs, obsCount, obsCap, False, hx, hy, lx, hy
+    AddObs obs, obsCount, obsCap, False, lx, hy, lx, ly
+End Sub
+
+Private Sub CollectModelSpaceObstacles(ByVal space As Object, ByVal excludedHandles As Object, _
+                                       ByRef obs() As CSASecObstacle, ByRef obsCount As Long, _
+                                       ByRef obsCap As Long)
+    Dim ent As Object, kind As String, hnd As String
+    Dim lowArr As Variant, highArr As Variant, coords As Variant
+    Dim sp As Variant, ep As Variant, idx As Long, stride As Long, nVerts As Long
+    Dim xA As Double, yA As Double, xB As Double, yB As Double
+
+    For Each ent In space
+        On Error GoTo NextEnt
+        If Not excludedHandles Is Nothing Then
+            hnd = CStr(ent.Handle)
+            If excludedHandles.Exists(hnd) Then GoTo NextEnt
+        End If
+        kind = CStr(ent.ObjectName)
+        If kind = "AcDbPoint" Then
+            ' Invisible dimension definition points are ignored.
+        ElseIf Right$(kind, 9) = "Dimension" Then
+            ' Never turn a dimension's empty bbox solid; convert to 4 boundary edges.
+            ent.GetBoundingBox lowArr, highArr
+            AddBoxEdgesAsSegments obs, obsCount, obsCap, _
+                CDbl(lowArr(0)), CDbl(lowArr(1)), CDbl(highArr(0)), CDbl(highArr(1))
+        ElseIf kind = "AcDbLine" Then
+            sp = ent.StartPoint: ep = ent.EndPoint
+            AddObs obs, obsCount, obsCap, False, CDbl(sp(0)), CDbl(sp(1)), CDbl(ep(0)), CDbl(ep(1))
+        ElseIf kind = "AcDbPolyline" Or kind = "AcDbLeader" Then
+            coords = ent.Coordinates
+            stride = IIf(kind = "AcDbLeader", 3, 2)
+            nVerts = (UBound(coords) - LBound(coords) + 1) \ stride
+            For idx = 0 To nVerts - 2
+                xA = CDbl(coords(LBound(coords) + idx * stride))
+                yA = CDbl(coords(LBound(coords) + idx * stride + 1))
+                xB = CDbl(coords(LBound(coords) + (idx + 1) * stride))
+                yB = CDbl(coords(LBound(coords) + (idx + 1) * stride + 1))
+                AddObs obs, obsCount, obsCap, False, xA, yA, xB, yB
+            Next idx
+            If kind = "AcDbPolyline" And nVerts >= 3 Then
+                If ent.Closed Then
+                    xA = CDbl(coords(LBound(coords) + (nVerts - 1) * stride))
+                    yA = CDbl(coords(LBound(coords) + (nVerts - 1) * stride + 1))
+                    xB = CDbl(coords(LBound(coords)))
+                    yB = CDbl(coords(LBound(coords) + 1))
+                    AddObs obs, obsCount, obsCap, False, xA, yA, xB, yB
+                End If
+            End If
+        Else
+            ent.GetBoundingBox lowArr, highArr
+            AddObs obs, obsCount, obsCap, True, _
+                CDbl(lowArr(0)), CDbl(lowArr(1)), CDbl(highArr(0)), CDbl(highArr(1))
+        End If
+NextEnt:
+        On Error GoTo 0
+    Next ent
+End Sub
+
+Private Sub AddModelDimLineObstacles(ByRef m As CSASectionModel, _
+                                     ByRef obs() As CSASecObstacle, ByRef obsCount As Long, _
+                                     ByRef obsCap As Long)
+    ' Add the exact dimension line stroke (foot1 -> foot2) for every generated dimension.
+    Dim i As Long, d As CSASecDim, ax As Double, ay As Double, nx As Double, ny As Double
+    Dim span As Double, amt1 As Double, amt2 As Double
+    Dim f1x As Double, f1y As Double, f2x As Double, f2y As Double
+    For i = 0 To m.dimCount - 1
+        d = m.dims(i)
+        If d.kind = "H" Then
+            ax = 1#: ay = 0#
+        ElseIf d.kind = "V" Then
+            ax = 0#: ay = 1#
+        Else
+            span = CSA_Dist2D(CSA_Pt(d.x1, d.y1), CSA_Pt(d.x2, d.y2))
+            If span < 0.000001 Then GoTo NextDimObs
+            ax = (d.x2 - d.x1) / span: ay = (d.y2 - d.y1) / span
+        End If
+        nx = -ay: ny = ax
+        amt1 = (d.locX - d.x1) * nx + (d.locY - d.y1) * ny
+        amt2 = (d.locX - d.x2) * nx + (d.locY - d.y2) * ny
+        f1x = d.x1 + amt1 * nx: f1y = d.y1 + amt1 * ny
+        f2x = d.x2 + amt2 * nx: f2y = d.y2 + amt2 * ny
+        AddObs obs, obsCount, obsCap, False, f1x, f1y, f2x, f2y
+NextDimObs:
+    Next i
+End Sub
+
+Private Sub AddModelPlannedObstacles(ByRef m As CSASectionModel, _
+                                     ByRef obs() As CSASecObstacle, ByRef obsCount As Long, _
+                                     ByRef obsCap As Long)
+    ' Exact port of csar:plan-obstacles: include future bars and dots before placing labels.
+    Dim i As Long, k As Long, rad As Double
+    For i = 0 To m.polyCount - 1
+        If m.polys(i).layerName = CSA_LAYER_REBAR Or m.polys(i).layerName = CSA_LAYER_TIE Then
+            For k = 0 To m.polys(i).ptCount - 2
+                AddObs obs, obsCount, obsCap, False, _
+                       m.polys(i).xs(k), m.polys(i).ys(k), m.polys(i).xs(k + 1), m.polys(i).ys(k + 1)
+            Next k
+            If m.polys(i).closed And m.polys(i).ptCount >= 3 Then
+                k = m.polys(i).ptCount - 1
+                AddObs obs, obsCount, obsCap, False, _
+                       m.polys(i).xs(k), m.polys(i).ys(k), m.polys(i).xs(0), m.polys(i).ys(0)
+            End If
+        End If
+    Next i
+    For i = 0 To m.dotCount - 1
+        rad = 1.5 * m.dots(i).trueDiamMm * 0.5
+        AddObs obs, obsCount, obsCap, True, _
+               m.dots(i).cx - rad, m.dots(i).cy - rad, m.dots(i).cx + rad, m.dots(i).cy + rad
+    Next i
+End Sub
+
+Private Function BoxHitsObstacle(ByVal lowX As Double, ByVal lowY As Double, _
+                                 ByVal highX As Double, ByVal highY As Double, _
+                                 ByRef ob As CSASecObstacle, ByVal margin As Double) As Boolean
+    ' Exact port of csar:box-hit.
+    Dim lx As Double, ly As Double, hx As Double, hy As Double
+    Dim a As CSAPt2D, b As CSAPt2D
+    Dim c0 As CSAPt2D, c1 As CSAPt2D, c2 As CSAPt2D, c3 As CSAPt2D
+    lx = lowX - margin: ly = lowY - margin
+    hx = highX + margin: hy = highY + margin
+    If ob.isBox Then
+        BoxHitsObstacle = (lx <= ob.x2 And hx >= ob.x1 And ly <= ob.y2 And hy >= ob.y1)
+        Exit Function
+    End If
+    If (lx <= ob.x1 And ob.x1 <= hx And ly <= ob.y1 And ob.y1 <= hy) Or _
+       (lx <= ob.x2 And ob.x2 <= hx And ly <= ob.y2 And ob.y2 <= hy) Then
+        BoxHitsObstacle = True
+        Exit Function
+    End If
+    a = CSA_Pt(ob.x1, ob.y1): b = CSA_Pt(ob.x2, ob.y2)
+    c0 = CSA_Pt(lx, ly): c1 = CSA_Pt(hx, ly): c2 = CSA_Pt(hx, hy): c3 = CSA_Pt(lx, hy)
+    If CSA_SegIntersect(a, b, c0, c1) Then BoxHitsObstacle = True: Exit Function
+    If CSA_SegIntersect(a, b, c1, c2) Then BoxHitsObstacle = True: Exit Function
+    If CSA_SegIntersect(a, b, c2, c3) Then BoxHitsObstacle = True: Exit Function
+    If CSA_SegIntersect(a, b, c3, c0) Then BoxHitsObstacle = True: Exit Function
+End Function
+
+Private Sub FindLabelShift(ByVal lowX As Double, ByVal lowY As Double, _
+                           ByVal highX As Double, ByVal highY As Double, _
+                           ByVal targetX As Double, ByVal targetY As Double, _
+                           ByVal isRight As Boolean, ByRef obs() As CSASecObstacle, _
+                           ByVal obsCount As Long, ByRef outDx As Double, ByRef outDy As Double)
+    ' Exact port of csar:label-shift (144 candidates) + csar:label-outside-shift fallback.
+    Dim cols As Variant, attempt As Long, colVal As Long, rowVal As Long
+    Dim vertSign As Double, horizSign As Double, dx As Double, dy As Double
+    Dim mLowX As Double, mLowY As Double, mHighX As Double, mHighY As Double
+    Dim hit As Boolean, idx As Long
+
+    cols = Array(0, -1, 1, -2, 2, -3, 3, -4, 4)
+    vertSign = IIf(lowY > targetY, 1#, -1#)
+    horizSign = IIf(isRight, 1#, -1#)
+
+    For attempt = 0 To 143
+        colVal = CLng(cols(attempt Mod 9))
+        rowVal = attempt \ 9
+        dx = horizSign * CDbl(colVal) * COL_GRID_STEP
+        dy = vertSign * CDbl(rowVal) * COL_GRID_STEP
+        mLowX = lowX + dx: mLowY = lowY + dy
+        mHighX = highX + dx: mHighY = highY + dy
+        hit = False
+        If isRight Then
+            If mLowX <= targetX + COL_MARGIN Then hit = True
+        Else
+            If mHighX >= targetX - COL_MARGIN Then hit = True
+        End If
+        If Not hit Then
+            For idx = 0 To obsCount - 1
+                If BoxHitsObstacle(mLowX, mLowY, mHighX, mHighY, obs(idx), COL_MARGIN) Then
+                    hit = True
+                    Exit For
+                End If
+            Next idx
+        End If
+        If Not hit Then
+            outDx = dx: outDy = dy
+            Exit Sub
+        End If
+    Next attempt
+
+    ' Guaranteed clear outer row beyond all obstacles overlapping this label's X span.
+    LabelOutsideShift lowX, lowY, highX, highY, targetX, isRight, vertSign, obs, obsCount, outDx, outDy
+End Sub
+
+Private Sub LabelOutsideShift(ByVal lowX As Double, ByVal lowY As Double, _
+                              ByVal highX As Double, ByVal highY As Double, _
+                              ByVal targetX As Double, ByVal isRight As Boolean, _
+                              ByVal vertSign As Double, ByRef obs() As CSASecObstacle, _
+                              ByVal obsCount As Long, ByRef outDx As Double, ByRef outDy As Double)
+    ' Exact port of csar:label-outside-shift.
+    Dim dx As Double, leftEdge As Double, rightEdge As Double, boundary As Double
+    Dim idx As Long, minOX As Double, maxOX As Double, minOY As Double, maxOY As Double
+    If isRight Then
+        dx = (targetX + 40#) - lowX
+        If dx < 0# Then dx = 0#
+    Else
+        dx = (targetX - 40#) - highX
+        If dx > 0# Then dx = 0#
+    End If
+    leftEdge = lowX + dx: rightEdge = highX + dx
+    boundary = IIf(vertSign > 0#, lowY, highY)
+    For idx = 0 To obsCount - 1
+        minOX = IIf(obs(idx).x1 < obs(idx).x2, obs(idx).x1, obs(idx).x2)
+        maxOX = IIf(obs(idx).x1 > obs(idx).x2, obs(idx).x1, obs(idx).x2)
+        If (leftEdge - COL_MARGIN) <= maxOX And (rightEdge + COL_MARGIN) >= minOX Then
+            minOY = IIf(obs(idx).y1 < obs(idx).y2, obs(idx).y1, obs(idx).y2)
+            maxOY = IIf(obs(idx).y1 > obs(idx).y2, obs(idx).y1, obs(idx).y2)
+            If vertSign > 0# Then
+                If maxOY > boundary Then boundary = maxOY
+            Else
+                If minOY < boundary Then boundary = minOY
+            End If
+        End If
+    Next idx
+    outDx = dx
+    If vertSign > 0# Then
+        outDy = (boundary + 40#) - lowY
+    Else
+        outDy = (boundary - 40#) - highY
+    End If
+End Sub
+
+' =============================================================================
+' BLOCK INSERTION & DIMSTYLE RESOLUTION HELPERS
+' =============================================================================
+Private Function InsertSectionBlock(ByVal space As Object, ByVal blockName As String, _
+                                    ByVal layerName As String, ByVal insPt As Variant, _
+                                    ByVal blkScale As Double, ByVal tags As Variant, _
+                                    ByVal texts As Variant, ByVal appTag As String, _
+                                    ByVal created As Collection) As Object
+    Dim obj As Object, actualScale As Double, attrs As Variant, att As Variant
+    Dim i As Long, key As String
+    Set obj = space.InsertBlock(insPt, blockName, blkScale, blkScale, blkScale, 0#)
+    actualScale = obj.XScaleFactor
+    If actualScale > 0# And Abs(actualScale - blkScale) > 0.000000001 Then
+        obj.ScaleEntity insPt, blkScale / actualScale
+    End If
+    TrackEntity obj, layerName, appTag, created
+    If obj.HasAttributes Then
+        attrs = obj.GetAttributes
+        For Each att In attrs
+            key = CStr(att.TagString)
+            For i = LBound(tags) To UBound(tags)
+                If StrComp(key, CStr(tags(i)), vbTextCompare) = 0 Then
+                    att.TextString = CStr(texts(i - LBound(tags) + LBound(texts)))
+                    att.Update
+                    Exit For
+                End If
+            Next i
+        Next att
+    End If
+    obj.Update
+    Set InsertSectionBlock = obj
+End Function
+
+Private Function ResolveDimTextHeight(ByVal doc As Object, ByVal dimStyleName As String, _
+                                      ByVal sampleDim As Object) As Double
+    Dim th As Double, sf As Double
+    On Error Resume Next
+    If Not sampleDim Is Nothing Then
+        th = CDbl(sampleDim.TextHeight)
+        sf = CDbl(sampleDim.ScaleFactor)
+        If th > 0# And sf > 0# Then
+            ResolveDimTextHeight = th * sf
+            Exit Function
+        ElseIf th > 0# Then
+            ResolveDimTextHeight = th
+            Exit Function
+        End If
+    End If
+    th = CDbl(doc.GetVariable("DIMTXT"))
+    sf = CDbl(doc.GetVariable("DIMSCALE"))
+    On Error GoTo 0
+    If th > 0# And sf > 0# Then
+        ResolveDimTextHeight = th * sf
+    Else
+        ResolveDimTextHeight = 62.5
+    End If
+End Function
 
 Private Function SecBlockExists(ByVal doc As Object, ByVal blockName As String) As Boolean
     Dim obj As Object

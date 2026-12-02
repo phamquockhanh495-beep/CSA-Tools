@@ -17,6 +17,7 @@ Public Const CSA_LAYER_NOTE As String = "20-CSA-GC"
 Public Const CSA_LAYER_CONCRETE As String = "21-CSA-BD"
 Public Const CSA_LAYER_CUT As String = "22-CSA-NC"
 Public Const CSA_PREVIEW_APP As String = "CSA_STAIR_PREVIEW"
+Public Const CSA_FINAL_APP As String = "CSA_STAIR_FINAL"
 
 Public Const CSA_VIEW_SECTION As String = "SECTION"
 Public Const CSA_VIEW_PLAN As String = "PLAN"
@@ -55,29 +56,52 @@ Public Type CSAStairInput
     CreateLayers As Boolean
     OpenExcel As Boolean
     ExcelPath As String
-    ' Rebar & structural section detailing parameters
+    ' Lisp v5.6 Section presentation & detailing options
+    TitleHeightMm As Double
+    DimSpacingMm As Double
+    DotBlankSizeMm As Double
+    TickSizeMm As Double
+    DrawOverallWidth As Boolean
+    DrawConcreteDetails As Boolean
+    DrawElevations As Boolean
+    DrawSectionSymbol As Boolean
+    DrawStepCounts As Boolean
+    SupportSummary As String
+    ' Lisp v5.6 Rebar detailing parameters (BJ28:BJ41)
     CoverMm As Double
-    LowerLandingBotBar As String
-    LowerLandingTopBar As String
-    FlightBotBar As String
-    FlightTopBar As String
-    DistBar As String
-    RebarLayers As Long
-    AnchorFactor As Double
-    StartBarMark As Long
-    BarSymbol As String
+    FlightWidthMm As Double
+    LandingWidthMm As Double
+    LowerLandingBar As String     ' BJ32
+    UpperLandingBar As String     ' BJ33
+    FlightBotBar As String        ' BJ34
+    FlightTopBar As String        ' BJ35
+    DistBar As String             ' BJ36
+    RebarLayers As Long           ' BJ37 (1 or 2)
+    AnchorFactor As Double        ' BJ38
+    StartBarMark As Long          ' BJ39
+    MemberCount As Long           ' BJ40
+    BarSymbol As String           ' "%%C" or "T"
     BeamDownstand As Double
-    ' Optional 24-point Excel contract payload (Cau Thang Tools)
+    ' Excel 24-point contract payload (Cau Thang Tools BY2:CA25 + 8 metadata + 7 options)
     HasExcelCoords As Boolean
     ExcelPointCount As Long
     ExcelRawX(0 To 23) As Double
     ExcelRawY(0 To 23) As Double
-    ExcelLowerSteps As Long
-    ExcelFlightSteps As Long
-    HasUpperLandingBars As Boolean
-    HasLowerLandingBars As Boolean
-    HasUpperLandingDots As Boolean
-    HasLowerLandingDots As Boolean
+    ExcelH19 As Double
+    ExcelZ19 As Double
+    ExcelBA19 As Double
+    ExcelD31 As Double
+    ExcelD33 As Double
+    ExcelBU21 As Double
+    ExcelBU22 As Double
+    ExcelAO27 As Double
+    ExcelLowerSteps As Long       ' U28
+    ExcelFlightSteps As Long      ' AI23
+    ExcelRiserInput As Double     ' AV21
+    HasUpperLandingBars As Boolean ' Z23
+    HasLowerLandingBars As Boolean ' Z24
+    HasUpperLandingDots As Boolean ' Z25
+    HasLowerLandingDots As Boolean ' Z26
 End Type
 
 Public Type CSAFlight
@@ -119,7 +143,7 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.Slab = 200#
     v.ScaleText = "1:50"
     v.DimStyleName = "GB 25"
-    v.SectionMark = "A"
+    v.SectionMark = "1-1"
     v.StartDirection = "UP"
     v.InsertX = 0#
     v.InsertY = 0#
@@ -131,21 +155,35 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.CreateLayers = True
     v.OpenExcel = False
     v.ExcelPath = ""
+    v.TitleHeightMm = 200#
+    v.DimSpacingMm = 400#
+    v.DotBlankSizeMm = 60#
+    v.TickSizeMm = 100#
+    v.DrawOverallWidth = True
+    v.DrawConcreteDetails = True
+    v.DrawElevations = True
+    v.DrawSectionSymbol = True
+    v.DrawStepCounts = True
+    v.SupportSummary = "Parametric"
     v.CoverMm = 25#
-    v.LowerLandingBotBar = "12a150"
-    v.LowerLandingTopBar = "12a150"
+    v.FlightWidthMm = 1200#
+    v.LandingWidthMm = 2200#
+    v.LowerLandingBar = "12a150"
+    v.UpperLandingBar = "12a150"
     v.FlightBotBar = "12a150"
     v.FlightTopBar = "12a150"
     v.DistBar = "10a200"
     v.RebarLayers = 2
     v.AnchorFactor = 30#
     v.StartBarMark = 1
+    v.MemberCount = 1
     v.BarSymbol = "%%C"
     v.BeamDownstand = 250#
     v.HasExcelCoords = False
     v.ExcelPointCount = 0
     v.ExcelLowerSteps = 0
     v.ExcelFlightSteps = 12
+    v.ExcelRiserInput = 150#
     v.HasUpperLandingBars = True
     v.HasLowerLandingBars = True
     v.HasUpperLandingDots = True

@@ -207,6 +207,64 @@ class VbaApiCompatibilityTests(unittest.TestCase):
         dst_lsp = (TOOLS / 'CSA_DST.lsp').read_text()
         self.assertIn('(defun c:DST', dst_lsp)
 
+    def test_v56_section_lisp_parity_contracts(self):
+        # 1. Pure math & section parity test modules exist and stay ActiveX-free
+        math_src = (VBA / 'modCSAStairMath.bas').read_text()
+        self.assertNotIn('ThisDrawing', math_src)
+        self.assertNotIn('ModelSpace', math_src)
+        for sym in ('CSA_CleanPath', 'CSA_PolygonArea', 'CSA_SegIntersect',
+                    'CSA_PointInPolygon', 'CSA_PathClearance', 'CSA_PathDistance',
+                    'CSA_ParseBar', 'CSA_ParseYesNo', 'CSA_ParseLayerMode'):
+            self.assertIn(sym, math_src)
+
+        # 2. Excel contract loader parity (24-pt BY2:CA500, 8 concrete cells, BJ28:BJ41, Z23:Z26)
+        xl_src = (VBA / 'modCSAStairExcel.bas').read_text()
+        for sym in ('ExcelH19', 'ExcelZ19', 'ExcelBA19', 'ExcelD31', 'ExcelD33',
+                    'ExcelBU21', 'ExcelBU22', 'ExcelAO27',
+                    'LowerLandingBar', 'UpperLandingBar', 'FlightBotBar', 'FlightTopBar',
+                    'CSA_ParseLayerMode', 'CSA_ParseYesNo', 'CSA_SupportLabel'):
+            self.assertIn(sym, xl_src)
+
+        # 3. Section geometry v5.6 parity (preflight, 15 detail dims, upper/lower beam anchors, R4 neck)
+        geom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
+        for sym in ('CSA_SupportLabel', 'CSA_ValidateConcreteDetails', 'CSA_ValidateStepOptions',
+                    'CSA_ValidateRebarPreflight', 'CSA_ValidateSectionPreflight',
+                    'AddExcel15DetailDims', 'BuildBeamFlightEnd', 'BuildUpperBeamFlightEnd',
+                    'BuildUpperBeamLandingEnd', 'JointTurnAt', 'HookPoint',
+                    'CalcNeckBox', 'BuildRoundedBox', 'QUARTER_BULGE',
+                    'BuildStations', 'FindCalloutTargets', 'overall_width'):
+            self.assertIn(sym, geom)
+        # Never coerce CSAPt2D UDT through IIf() in VBA
+        self.assertNotRegex(geom, r'\bIIf\s*\([^)]*(?:CSA_Pt\s*\(|body\.[AB]\b)')
+
+        # 4. Section ActiveX draw v5.6 parity (rollback, bulges, solid dots, Arial DK-KC, 144 collision)
+        draw = (VBA / 'modCSAStairSectionDraw.bas').read_text()
+        for sym in ('StartUndoMark', 'EndUndoMark', 'CSA_FINAL_APP', 'SetBulge',
+                    'DrawSolidRebarDot', 'ConstantWidth', 'FormatNoteArial',
+                    'CSA_ResolveArialStyle', 'FindLabelShift', 'LabelOutsideShift',
+                    'CollectModelSpaceObstacles', 'AddBoxEdgesAsSegments',
+                    'DrawSecCaption', 'ARCH_HALF_FACTOR'):
+            self.assertIn(sym, draw)
+
+        # 5. UserForm Page 2 Section v5.6 controls & FormPreview Excel 24-pt branch
+        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
+        for name in ('txtTitleHeight', 'txtDimSpacing', 'txtDotBlankSize', 'txtTickSize',
+                     'cboRebarLayers', 'txtStartBarMark', 'chkOverallWidth',
+                     'chkConcreteDetails', 'chkElevations', 'chkSectionSymbol',
+                     'chkStepCounts', 'lblSupportSummary', 'CSA_ValidateSectionPreflight'):
+            self.assertIn(name, ctrl)
+        self.assertNotIn('LowerLandingBotBar', ctrl)
+        self.assertNotIn('LowerLandingTopBar', ctrl)
+        fp = (VBA / 'modCSAStairFormPreview.bas').read_text()
+        self.assertIn('DrawExcel24SectionCanvas', fp)
+
+        # 6. Packaged UI ZIP contains all v5.6 modules including Math and SectionTests
+        with ZipFile(TOOLS / 'CSA_Stair_VBA_UI_2018-2027.zip') as zf:
+            names = set(zf.namelist())
+            for req in ('modCSAStairMath.bas', 'modCSAStairSectionGeom.bas',
+                        'modCSAStairSectionDraw.bas', 'modCSAStairSectionTests.bas'):
+                self.assertIn(req, names)
+
 
 if __name__ == '__main__':
     unittest.main()
