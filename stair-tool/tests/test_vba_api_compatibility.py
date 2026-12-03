@@ -121,8 +121,10 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                      'txtCover', 'txtFlightBotBar', 'txtFlightTopBar',
                      'txtLowerLandingBar', 'txtUpperLandingBar', 'txtDistBar',
                      'cboRebarLayers', 'txtAnchorFactor', 'txtStartBarMark', 'txtMemberCount',
-                     'cboBarSymbol', 'chkUpperLandBars', 'chkLowerLandBars',
+                     'cboBarSymbol', 'cboLowerJoint', 'cboUpperJoint',
+                     'chkUpperLandBars', 'chkLowerLandBars',
                      'chkUpperLandDots', 'chkLowerLandDots',
+                     'chkEndHooks', 'chkNeckStirrups',
                      'txtTitleHeight', 'txtDimSpacing', 'txtDotBlankSize', 'txtTickSize',
                      'chkOverallWidth', 'chkConcreteDetails', 'chkElevations',
                      'chkSectionSymbol', 'chkStepCounts',
@@ -233,9 +235,10 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'CSA_ParseBar', 'CSA_ParseYesNo', 'CSA_ParseLayerMode'):
             self.assertIn(sym, math_src)
 
-        # 3. Section geometry v5.6 parity driven 100% by CSA_ComputeSection24Points
+        # 3. Section geometry v5.6 + joint detailing parity driven 100% by CSA_ComputeSection24Points
         geom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
         for sym in ('CSA_ComputeSection24Points', 'CSA_SupportLabel',
+                    'ResolveLowerJointMode', 'ResolveUpperJointMode', 'HasSteppedUpperNeck',
                     'CSA_ValidateConcreteDetails', 'CSA_ValidateStepOptions',
                     'CSA_ValidateRebarPreflight', 'CSA_ValidateSectionPreflight',
                     'AddSection15DetailDims', 'BuildBeamFlightEnd', 'BuildUpperBeamFlightEnd',

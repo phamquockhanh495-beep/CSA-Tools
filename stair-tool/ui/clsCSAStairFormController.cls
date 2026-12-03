@@ -90,7 +90,7 @@ Private txtUpInnerBeamW As MSForms.TextBox
 Private txtUpOuterBeamW As MSForms.TextBox
 Private txtUpBeamDownstand As MSForms.TextBox
 
-' Tab 2: Rebar Detailing (full v5.6 bar schedule & landing switches)
+' Tab 2: Rebar Detailing (full bar schedule, joint modes & landing switches)
 Private lblCover As MSForms.Label
 Private lblFlightBotBar As MSForms.Label
 Private lblFlightTopBar As MSForms.Label
@@ -100,6 +100,8 @@ Private lblDistBar As MSForms.Label
 Private lblLayerAnc As MSForms.Label
 Private lblMarkQty As MSForms.Label
 Private lblBarSym As MSForms.Label
+Private lblLowJoint As MSForms.Label
+Private lblUpJoint As MSForms.Label
 
 Private txtCover As MSForms.TextBox
 Private txtFlightBotBar As MSForms.TextBox
@@ -112,10 +114,14 @@ Private txtAnchorFactor As MSForms.TextBox
 Private txtStartBarMark As MSForms.TextBox
 Private txtMemberCount As MSForms.TextBox
 Private WithEvents cboBarSymbol As MSForms.ComboBox
+Private WithEvents cboLowerJoint As MSForms.ComboBox
+Private WithEvents cboUpperJoint As MSForms.ComboBox
 Private WithEvents chkUpperLandBars As MSForms.CheckBox
 Private WithEvents chkLowerLandBars As MSForms.CheckBox
 Private WithEvents chkUpperLandDots As MSForms.CheckBox
 Private WithEvents chkLowerLandDots As MSForms.CheckBox
+Private WithEvents chkEndHooks As MSForms.CheckBox
+Private WithEvents chkNeckStirrups As MSForms.CheckBox
 
 ' Tab 3: Display Options & Plan View Parameters
 Private lblTitleGap As MSForms.Label
@@ -298,14 +304,14 @@ Private Sub BuildLayout()
     rowY = rowY + rowStep
     Set txtUpBeamDownstand = AddLabeledText(pageBeam, "Upper Downstand:", "txtUpBeamDownstand", rowY, 126, 136, "beam", lblUpDown)
     rowY = rowY + rowStep + 8
-    Set lblSupportSummary = AddLabel(pageBeam, "lblSupportSummary", "Beam supports: Lower + Upper", 4, rowY, 258, 44, 8, False, CLR_NAVY)
+    Set lblSupportSummary = AddLabel(pageBeam, "lblSupportSummary", "Lower: Beam (Crossed) | Upper: Beam", 4, rowY, 258, 44, 8, False, CLR_NAVY)
     lblSupportSummary.BackStyle = 1
     lblSupportSummary.BackColor = CLR_SUMMARY_BG
     lblSupportSummary.WordWrap = True
 
-    ' Tab 2: Rebar Detailing (100% UI configuration of all bar schedules & switches)
+    ' Tab 2: Rebar Detailing (100% UI configuration of all bar schedules, joints & switches)
     Set pageRebar = mpgParams.Pages.Add("pagRebar", "Rebar")
-    rowY = 6: rowStep = 24
+    rowY = 4: rowStep = 22
     Set txtCover = AddLabeledText(pageRebar, "Cover (mm):", "txtCover", rowY, 118, 144, "rebar", lblCover)
     rowY = rowY + rowStep
     Set txtFlightBotBar = AddLabeledText(pageRebar, "Flight Bot Bar:", "txtFlightBotBar", rowY, 118, 144, "rebar", lblFlightBotBar)
@@ -329,14 +335,19 @@ Private Sub BuildLayout()
     Set cboBarSymbol = AddLabeledCombo(pageRebar, "Bar Symbol:", "cboBarSymbol", rowY, 118, 144, lblBarSym)
     cboBarSymbol.AddItem "%%C"
     cboBarSymbol.AddItem "T"
+    rowY = rowY + rowStep
+    Set cboLowerJoint = AddLabeledCombo(pageRebar, "Lower Joint:", "cboLowerJoint", rowY, 118, 144, lblLowJoint)
+    rowY = rowY + rowStep
+    Set cboUpperJoint = AddLabeledCombo(pageRebar, "Upper Joint:", "cboUpperJoint", rowY, 118, 144, lblUpJoint)
     rowY = rowY + rowStep + 2
-    Set chkUpperLandBars = AddCheck(pageRebar, "chkUpperLandBars", "Upper landing main bars", 6, rowY, 256)
-    rowY = rowY + 20
-    Set chkLowerLandBars = AddCheck(pageRebar, "chkLowerLandBars", "Lower landing main bars", 6, rowY, 256)
-    rowY = rowY + 20
-    Set chkUpperLandDots = AddCheck(pageRebar, "chkUpperLandDots", "Upper landing transverse dots", 6, rowY, 256)
-    rowY = rowY + 20
-    Set chkLowerLandDots = AddCheck(pageRebar, "chkLowerLandDots", "Lower landing transverse dots", 6, rowY, 256)
+    Set chkUpperLandBars = AddCheck(pageRebar, "chkUpperLandBars", "Upper land. bars", 6, rowY, 126)
+    Set chkLowerLandBars = AddCheck(pageRebar, "chkLowerLandBars", "Lower land. bars", 136, rowY, 126)
+    rowY = rowY + 19
+    Set chkUpperLandDots = AddCheck(pageRebar, "chkUpperLandDots", "Upper land. dots", 6, rowY, 126)
+    Set chkLowerLandDots = AddCheck(pageRebar, "chkLowerLandDots", "Lower land. dots", 136, rowY, 126)
+    rowY = rowY + 19
+    Set chkEndHooks = AddCheck(pageRebar, "chkEndHooks", "30 deg hooks (2d)", 6, rowY, 126)
+    Set chkNeckStirrups = AddCheck(pageRebar, "chkNeckStirrups", "R4 neck stirrups", 136, rowY, 126)
 
     ' Tab 3: Display & Plan View Options
     Set pageDisp = mpgParams.Pages.Add("pagDisplay", "Display")
@@ -423,6 +434,7 @@ End Sub
 
 Private Sub ApplyLanguage()
     Dim prevUpdating As Boolean, prevTypeIdx As Long
+    Dim prevLowJointIdx As Long, prevUpJointIdx As Long
     prevUpdating = mUpdating
     mUpdating = True
 
@@ -470,10 +482,14 @@ Private Sub ApplyLanguage()
     lblLayerAnc.Caption = CSA_Tr("LAYER_ANC")
     lblMarkQty.Caption = CSA_Tr("MARK_QTY")
     lblBarSym.Caption = CSA_Tr("BAR_SYM")
+    lblLowJoint.Caption = CSA_Tr("LOW_JOINT")
+    lblUpJoint.Caption = CSA_Tr("UP_JOINT")
     chkUpperLandBars.Caption = CSA_Tr("OPT_UP_BARS")
     chkLowerLandBars.Caption = CSA_Tr("OPT_LOW_BARS")
     chkUpperLandDots.Caption = CSA_Tr("OPT_UP_DOTS")
     chkLowerLandDots.Caption = CSA_Tr("OPT_LOW_DOTS")
+    chkEndHooks.Caption = CSA_Tr("OPT_HOOKS")
+    chkNeckStirrups.Caption = CSA_Tr("OPT_NECK_TIES")
 
     lblTitleGap.Caption = CSA_Tr("TITLE_GAP")
     lblDotTick.Caption = CSA_Tr("DOT_TICK")
@@ -505,6 +521,22 @@ Private Sub ApplyLanguage()
     cboStairType.AddItem CSA_Tr("TYPE_3F")
     cboStairType.AddItem CSA_Tr("TYPE_1F")
     cboStairType.ListIndex = prevTypeIdx
+
+    prevLowJointIdx = cboLowerJoint.ListIndex
+    If prevLowJointIdx < 0 Then prevLowJointIdx = LowerJointToIndex(gCSAStair.LowerJointMode)
+    cboLowerJoint.Clear
+    cboLowerJoint.AddItem CSA_Tr("JOINT_CROSSED")
+    cboLowerJoint.AddItem CSA_Tr("JOINT_BEAM")
+    cboLowerJoint.ListIndex = prevLowJointIdx
+
+    prevUpJointIdx = cboUpperJoint.ListIndex
+    If prevUpJointIdx < 0 Then prevUpJointIdx = UpperJointToIndex(gCSAStair.UpperJointMode)
+    cboUpperJoint.Clear
+    cboUpperJoint.AddItem CSA_Tr("UP_JOINT_AUTO")
+    cboUpperJoint.AddItem CSA_Tr("UP_JOINT_STEPPED")
+    cboUpperJoint.AddItem CSA_Tr("UP_JOINT_FLUSH")
+    cboUpperJoint.AddItem CSA_Tr("UP_JOINT_BEAM")
+    cboUpperJoint.ListIndex = prevUpJointIdx
 
     mUpdating = prevUpdating
 End Sub
@@ -612,7 +644,7 @@ Private Sub UpdateSummaryBar(ByRef v As CSAStairInput, ByVal valid As Boolean, B
                          CSA_Tr("PV_TREAD") & " " & FormatTrim(treadMm) & "  |  " & _
                          CSA_Tr("PV_SPAN") & " " & FormatTrim(totalSpan)
 
-    lblSupportSummary.Caption = v.SupportSummary & vbCrLf & "Neck >100, no beam: d8a200 + 4d8 / R4"
+    lblSupportSummary.Caption = v.SupportSummary & vbCrLf & "Rebar tab: Crossed / Stepped neck / Flush"
     If valid Then
         lblStatus.ForeColor = CLR_TEXT_MUTED
         lblStatus.Caption = CSA_Tr("READY") & "  |  " & v.SupportSummary & "  |  DimStyle: " & v.DimStyleName
@@ -679,10 +711,14 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.StartBarMark = CLng(txtStartBarMark.Value)
     v.MemberCount = CLng(txtMemberCount.Value)
     v.BarSymbol = CStr(cboBarSymbol.Value)
+    v.LowerJointMode = IndexToLowerJoint(cboLowerJoint.ListIndex)
+    v.UpperJointMode = IndexToUpperJoint(cboUpperJoint.ListIndex)
     v.HasUpperLandingBars = CBool(chkUpperLandBars.Value)
     v.HasLowerLandingBars = CBool(chkLowerLandBars.Value)
     v.HasUpperLandingDots = CBool(chkUpperLandDots.Value)
     v.HasLowerLandingDots = CBool(chkLowerLandDots.Value)
+    v.DrawEndHooks = CBool(chkEndHooks.Value)
+    v.DrawNeckStirrups = CBool(chkNeckStirrups.Value)
 
     ' Tab 3: Display & Plan View
     v.TitleHeightMm = ParseUiDouble(CStr(txtTitleHeight.Value))
@@ -769,7 +805,7 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtUpInnerBeamW.Value = FormatTrim(v.UpInnerBeamW)
     txtUpOuterBeamW.Value = FormatTrim(v.UpOuterBeamW)
     txtUpBeamDownstand.Value = FormatTrim(v.UpBeamDownstand)
-    lblSupportSummary.Caption = CSA_SupportLabel(v) & vbCrLf & "Neck >100, no beam: d8a200 + 4d8 / R4"
+    lblSupportSummary.Caption = CSA_SupportLabel(v) & vbCrLf & "Rebar tab: Crossed / Stepped neck / Flush"
 
     ' Tab 2: Rebar
     txtCover.Value = FormatTrim(v.CoverMm)
@@ -783,10 +819,14 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtStartBarMark.Value = CStr(IIf(v.StartBarMark > 0, v.StartBarMark, 1))
     txtMemberCount.Value = CStr(IIf(v.MemberCount > 0, v.MemberCount, 1))
     SelectComboValue cboBarSymbol, v.BarSymbol
+    cboLowerJoint.ListIndex = LowerJointToIndex(v.LowerJointMode)
+    cboUpperJoint.ListIndex = UpperJointToIndex(v.UpperJointMode)
     chkUpperLandBars.Value = v.HasUpperLandingBars
     chkLowerLandBars.Value = v.HasLowerLandingBars
     chkUpperLandDots.Value = v.HasUpperLandingDots
     chkLowerLandDots.Value = v.HasLowerLandingDots
+    chkEndHooks.Value = v.DrawEndHooks
+    chkNeckStirrups.Value = v.DrawNeckStirrups
 
     ' Tab 3: Display & Plan View
     txtTitleHeight.Value = FormatTrim(v.TitleHeightMm)
@@ -867,6 +907,36 @@ Private Function IndexToStairType(ByVal idx As Long) As String
     End Select
 End Function
 
+Private Function LowerJointToIndex(ByVal modeText As String) As Long
+    If UCase$(Trim$(modeText)) = "BEAMDROP" Then
+        LowerJointToIndex = 1
+    Else
+        LowerJointToIndex = 0
+    End If
+End Function
+
+Private Function IndexToLowerJoint(ByVal idx As Long) As String
+    If idx = 1 Then IndexToLowerJoint = "BeamDrop" Else IndexToLowerJoint = "Crossed"
+End Function
+
+Private Function UpperJointToIndex(ByVal modeText As String) As Long
+    Select Case UCase$(Trim$(modeText))
+        Case "STEPPEDNECK": UpperJointToIndex = 1
+        Case "FLUSH": UpperJointToIndex = 2
+        Case "BEAMDROP": UpperJointToIndex = 3
+        Case Else: UpperJointToIndex = 0
+    End Select
+End Function
+
+Private Function IndexToUpperJoint(ByVal idx As Long) As String
+    Select Case idx
+        Case 1: IndexToUpperJoint = "SteppedNeck"
+        Case 2: IndexToUpperJoint = "Flush"
+        Case 3: IndexToUpperJoint = "BeamDrop"
+        Case Else: IndexToUpperJoint = "Auto"
+    End Select
+End Function
+
 ' --- Event handlers ---
 
 Private Sub cboLanguage_Change()
@@ -917,6 +987,14 @@ Private Sub cboRebarLayers_Change()
     If Not mUpdating Then RefreshPreview
 End Sub
 
+Private Sub cboLowerJoint_Change()
+    If Not mUpdating Then RefreshPreview
+End Sub
+
+Private Sub cboUpperJoint_Change()
+    If Not mUpdating Then RefreshPreview
+End Sub
+
 Private Sub chkUpperLandBars_Click()
     If Not mUpdating Then RefreshPreview
 End Sub
@@ -930,6 +1008,14 @@ Private Sub chkUpperLandDots_Click()
 End Sub
 
 Private Sub chkLowerLandDots_Click()
+    If Not mUpdating Then RefreshPreview
+End Sub
+
+Private Sub chkEndHooks_Click()
+    If Not mUpdating Then RefreshPreview
+End Sub
+
+Private Sub chkNeckStirrups_Click()
     If Not mUpdating Then RefreshPreview
 End Sub
 

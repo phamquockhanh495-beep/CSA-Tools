@@ -105,6 +105,10 @@ Public Type CSAStairInput
     HasLowerLandingBars As Boolean
     HasUpperLandingDots As Boolean
     HasLowerLandingDots As Boolean
+    LowerJointMode As String      ' "Crossed" (alternate across beam/slab) or "BeamDrop"
+    UpperJointMode As String      ' "Auto", "SteppedNeck", "Flush", or "BeamDrop"
+    DrawEndHooks As Boolean       ' True = 30 deg / 2d hooks; False = clean straight ends
+    DrawNeckStirrups As Boolean   ' True = R4 rounded neck stirrup + 4d8 when beam-free neck > 100
 End Type
 
 Public Type CSAFlight
@@ -188,7 +192,7 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.DrawElevations = True
     v.DrawSectionSymbol = True
     v.DrawStepCounts = True
-    v.SupportSummary = "Beam supports: Lower + Upper"
+    v.SupportSummary = "Lower: Beam (Crossed) | Upper: Beam"
 
     ' Rebar detailing defaults
     v.CoverMm = 15#
@@ -206,6 +210,10 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.HasLowerLandingBars = True
     v.HasUpperLandingDots = True
     v.HasLowerLandingDots = True
+    v.LowerJointMode = "Crossed"
+    v.UpperJointMode = "Auto"
+    v.DrawEndHooks = False
+    v.DrawNeckStirrups = False
     CSA_DefaultInput = v
 End Function
 

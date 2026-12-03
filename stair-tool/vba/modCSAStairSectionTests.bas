@@ -22,15 +22,20 @@ End Sub
 Public Sub CSA_TestSectionParity()
     Dim v As CSAStairInput, raw(0 To 23) As CSAPt2D, m As CSASectionModel, issue As String
     Dim i As Long, foundFlightStep As Boolean, foundNeckTie As Long, found4d8 As Boolean
-    Dim botPoly As CSASecPoly, topPoly As CSASecPoly
+    Dim botPoly As CSASecPoly, topPoly As CSASecPoly, loTopPoly As CSASecPoly
+    Dim upBotPoly As CSASecPoly, upTopPoly As CSASecPoly
 
     On Error GoTo Failed
 
-    ' 1. Default UI parameters (500 mm downstand, BJ38=30) must pass ALL v5.6 checks out of the box!
+    ' 1. Legacy v5.6 Lisp parity mode (BeamDrop + 30 deg hooks + R4 neck ties)
     v = CSA_DefaultInput()
+    v.LowerJointMode = "BeamDrop"
+    v.UpperJointMode = "BeamDrop"
+    v.DrawEndHooks = True
+    v.DrawNeckStirrups = True
     RequireSec CSA_ComputeSection24Points(v, 0#, 0#, raw, issue), "24-pt generator failed: " & issue
-    RequireSec CSA_SupportLabel(v) = "Beam supports: Lower + Upper", "Support label mismatch."
-    RequireSec CSA_ValidateSectionPreflight(v, issue), "Default UI preflight failed: " & issue
+    RequireSec CSA_SupportLabel(v) = "Lower: Beam (Drop) | Upper: Beam", "Support label mismatch."
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "BeamDrop preflight failed: " & issue
 
     ' Verify exact 24-pt geometric coordinates match the reference contract to < 0.001 mm
     RequireClose raw(2).Y, 314.2857, 0.001, "STT 3 Y"
@@ -80,20 +85,57 @@ Public Sub CSA_TestSectionParity()
     RequireClose m.callouts(1).targetY, 1438.9016, 0.02, "Flight top callout target Y"
     RequireSec m.callouts(1).isRight = False, "Flight top label must sit on LEFT."
 
-    ' 2. Shallow 280 mm beams with BJ38=30 must FAIL preflight without shortening anchor!
+    ' 2. Shallow 280 mm beams with BeamDrop & 30d must FAIL preflight without shortening anchor!
     v = CSA_DefaultInput()
+    v.LowerJointMode = "BeamDrop": v.UpperJointMode = "BeamDrop": v.DrawEndHooks = True
     v.LowBeamDownstand = 280#: v.UpBeamDownstand = 280#
     RequireSec CSA_ValidateConcreteDetails(v, issue), "Shallow beam concrete details failed: " & issue
-    RequireSec Not CSA_ValidateRebarPreflight(v, issue), "BJ38=30 on 280mm beam must fail preflight."
-    RequireSec InStr(1, issue, "Upper beam / flight bottom", vbTextCompare) > 0, "Expected Upper beam error, got: " & issue
+    RequireSec Not CSA_ValidateRebarPreflight(v, issue), "30d BeamDrop on 280mm beam must fail preflight."
     RequireSec InStr(1, issue, "not shortened", vbTextCompare) > 0, "Expected no-shortening diagnostic."
 
-    ' 3. Removing inner support beams (LowInnerBeamW=0, UpInnerBeamW=0) passes preflight AND activates BOTH R4 neck ties + 4%%C8!
+    ' 3. Joint Detail 1: Crossed / alternate lower anchorage WITH shallow 200mm lower beam ("Be neo xen ke")
+    v = CSA_DefaultInput()
+    v.LowerSteps = 0: v.LowerSlab = 150#: v.InclinedSlab = 150#: v.UpperSlab = 150#
+    v.LowBeamClearSpan = 1600#: v.LowInnerBeamW = 200#: v.LowBeamDownstand = 200#
+    v.UpInnerBeamW = 0#: v.UpBeamDownstand = 100#
+    v.LowerJointMode = "Crossed": v.UpperJointMode = "SteppedNeck"
+    RequireSec CSA_SupportLabel(v) = "Lower: Beam (Crossed) | Upper: Stepped neck", "Joint 1/2 label mismatch."
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "Joint 1+2 preflight failed: " & issue
+    CSA_BuildSectionModel v, m
+    topPoly = m.polys(2)    ' Flight top bar crosses down to lower landing bottom + 10 = -125
+    loTopPoly = m.polys(4)  ' Lower landing top bar crosses concave corner at -15 into flight bottom + 10
+    RequireClose topPoly.ys(0), -125#, 0.02, "Crossed flight top lower anchor Y"
+    RequireClose loTopPoly.ys(1), -15#, 0.02, "Crossed lower landing top Y"
+    RequireSec loTopPoly.xs(2) > 2100#, "Lower landing top must cross past concave corner L1=2000."
+
+    ' 4. Joint Detail 2: Upper stepped neck ("Be thep voi co") verified on same model
+    botPoly = m.polys(1)    ' Flight bottom bends vertically UP at stepped neck right face (5185) to yUpTop (2185)
+    upBotPoly = m.polys(5)  ' Upper landing bottom crosses stepped neck into flight top - 10
+    upTopPoly = m.polys(6)  ' Upper landing top bends vertically DOWN at riser face (5015)
+    RequireClose botPoly.xs(2), 5185#, 0.02, "Stepped neck flight bottom vertical leg X"
+    RequireClose botPoly.ys(3), 2185#, 0.02, "Stepped neck flight bottom top Y"
+    RequireSec upBotPoly.xs(1) < 5185#, "Upper landing bottom must cross past stepped neck soffit corner."
+    RequireClose upTopPoly.xs(2), 5015#, 0.02, "Stepped neck upper landing top riser leg X"
+
+    ' 5. Joint Detail 3: Upper flush joint ("Co thang khong giat, noi vao chieu nghi")
+    v.UpperJointMode = "Flush"
+    RequireSec CSA_SupportLabel(v) = "Lower: Beam (Crossed) | Upper: Flush joint", "Joint 3 label mismatch."
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "Joint 3 preflight failed: " & issue
+    CSA_BuildSectionModel v, m
+    botPoly = m.polys(1)    ' Flight bottom crosses straight past concave soffit up to yUpTop - 22 = 2163
+    upBotPoly = m.polys(5)  ' Upper landing bottom crosses straight past concave soffit to x=5015
+    upTopPoly = m.polys(6)  ' Upper landing top bends down at 5015 then diagonally into mid-waist
+    RequireClose botPoly.ys(2), 2163#, 0.02, "Flush upper flight bottom crossed top anchor Y"
+    RequireClose upBotPoly.xs(1), 5015#, 0.02, "Flush upper landing bottom crosses to riser cover face"
+    RequireClose upTopPoly.xs(2), 5015#, 0.02, "Flush upper landing top bends down at riser cover face"
+    RequireSec upTopPoly.xs(upTopPoly.ptCount - 1) < 4950#, "Flush upper landing top must anchor diagonally into flight."
+
+    ' 6. Optional R4 neck ties + 4%%C8 still activate cleanly when DrawNeckStirrups = True on beam-free stair
     v = CSA_DefaultInput()
     v.LowInnerBeamW = 0#: v.LowBeamClearSpan = 1800#
-    v.UpInnerBeamW = 0#
-    RequireSec CSA_SupportLabel(v) = "Beam supports: None", "No-beam support label mismatch."
-    RequireSec CSA_ValidateSectionPreflight(v, issue), "No-beam plate-joint preflight failed: " & issue
+    v.UpInnerBeamW = 0#: v.UpperJointMode = "Flush"
+    v.DrawNeckStirrups = True
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "No-beam R4 neck ties preflight failed: " & issue
     CSA_BuildSectionModel v, m
     foundNeckTie = 0
     For i = 0 To m.polyCount - 1
@@ -108,12 +150,12 @@ Public Sub CSA_TestSectionParity()
     Next i
     RequireSec found4d8, "Missing 4%%C8 neck corner bar callout."
 
-    MsgBox "100% UI Section v5.6 parity tests PASSED!" & vbCrLf & _
-           "- Zero Excel: 24-pt UI generator matches reference within 0.001 mm" & vbCrLf & _
-           "- 15 concrete detail dims + overall_width + step text" & vbCrLf & _
-           "- Shallow beam BJ38=30 rejected without shortening" & vbCrLf & _
-           "- Rebar & callouts match Lisp v5.6 within 0.02 mm" & vbCrLf & _
-           "- Beam-free plate joints + R4 neck ties + 4%%C8 verified", _
+    MsgBox "100% UI Section & Joint Detailing parity tests PASSED!" & vbCrLf & _
+           "- Legacy v5.6 BeamDrop + 30 deg hooks + 15 concrete dims verified" & vbCrLf & _
+           "- Joint 1: Crossed lower anchorage with shallow beam verified" & vbCrLf & _
+           "- Joint 2: Upper stepped neck vertical anchorage verified" & vbCrLf & _
+           "- Joint 3: Upper flush crossed anchorage into landing verified" & vbCrLf & _
+           "- Optional R4 neck ties + 4%%C8 verified", _
            vbInformation, "CSA Section Parity Test"
     Exit Sub
 

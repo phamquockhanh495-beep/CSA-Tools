@@ -37,8 +37,8 @@
 - **Header:** CSA stair vector emblem, `Stair Drawing`, `CSA TOOLS | STAIR DRAWING`, EN/VI language switcher, `Author: CoAnTran`.
 - **Left panel (`Stair Parameters` — 4 tabs):**
   - **General / Cơ bản:** `Stair Name`, `Section Mark`, `Stair Type`, `Bottom / Top Elev. (m)`, `Lower Landing L1`, `Flight Run L2`, `Upper Landing L3`, `Neck / Flight Steps`, `Flight / Landing Width`, `DimStyle`, `Scale`.
-  - **Beams / BT & Dầm:** `Inclined Slab`, `Lower / Upper Slab`, `Lower Outer / Inner Beam W`, `Lower Clear Span`, `Lower Downstand`, `Upper Inner / Outer Beam W`, `Upper Downstand`, and live `Beam supports` indicator (set beam width to `0` for no beam / automatic R4 neck ties).
-  - **Rebar / Cốt thép:** `Cover (mm)`, `Flight Bot Bar`, `Flight Top Bar`, `Lower Landing Bar`, `Upper Landing Bar`, `Dist. Rebar`, `Layers (1/2)`, `Anchor (x d)`, `Start Mark`, `Member Qty`, `Bar Symbol (%%C / T)`, and 4 switches (`Upper/Lower landing bars & transverse dots`).
+  - **Beams / BT & Dầm:** `Inclined Slab`, `Lower / Upper Slab`, `Lower Outer / Inner Beam W`, `Lower Clear Span`, `Lower Downstand`, `Upper Inner / Outer Beam W`, `Upper Downstand`, and live joint summary indicator.
+  - **Rebar / Cốt thép:** `Cover (mm)`, `Flight Bot Bar`, `Flight Top Bar`, `Lower Landing Bar`, `Upper Landing Bar`, `Dist. Rebar`, `Layers (1/2)`, `Anchor (x d)`, `Start Mark`, `Member Qty`, `Bar Symbol (%%C / T)`, `Lower Joint` (`Crossed (Alternate)` / `Drop into beam`), `Upper Joint` (`Auto` / `Stepped neck` / `Flush (No step)` / `Support beam`), and 6 switches (`Upper/Lower landing bars & dots`, `30 deg hooks (2d)`, `R4 neck stirrups`).
   - **Display / Hiển thị:** `Title Height`, `Dim Spacing`, `Dot Blank`, `Arch Tick`, 5 toggles (`Overall width`, `Concrete details (15 dims)`, `Elevations`, `Section symbol`, `Step count x tread`), plus Plan View parameters (`Flights 1/2/3`, `Tread`, `Mid Landing`, `Well Gap`, `Start Direction`).
 - **Right panel (`Preview`):**
   - `MultiPage` with **Section View** (live 24-pt concrete + beams + v5.6 rebar + dots + callouts) and **Plan View** via Win32 GDI (`modCSAStairFormPreview.bas`).
