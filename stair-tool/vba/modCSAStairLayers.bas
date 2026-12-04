@@ -62,10 +62,18 @@ Public Sub CSA_MarkPreview(ByVal ent As Object)
 End Sub
 
 Private Function CSA_IsPreview(ByVal ent As Object) As Boolean
-    Dim codes As Variant, values As Variant
-    If ent.Layer <> CSA_LAYER_PREVIEW Then Exit Function
+    Dim codes As Variant, values As Variant, lyrName As String
+    On Error Resume Next
+    If ent Is Nothing Then Exit Function
+    Err.Clear
+    lyrName = CStr(ent.Layer)
+    If Err.Number <> 0 Or lyrName <> CSA_LAYER_PREVIEW Then
+        Err.Clear
+        Exit Function
+    End If
     ent.GetXData CSA_PREVIEW_APP, codes, values
-    If IsArray(codes) Then CSA_IsPreview = True
+    If Err.Number = 0 And IsArray(codes) Then CSA_IsPreview = True
+    Err.Clear
 End Function
 
 Public Function CSA_SnapshotPreviewHandles() As Object

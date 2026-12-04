@@ -30,6 +30,8 @@ Private mForm As Object
 Private mWatchers As Collection
 Private mUpdating As Boolean
 Private mLastL1 As Double
+Private mActionNotice As String
+Private mActionIsError As Boolean
 
 ' Header & language selector
 Private lblTitle As MSForms.Label
@@ -173,6 +175,9 @@ Private WithEvents cmdCancel As MSForms.CommandButton
 Public Sub Attach(ByVal form As Object)
     Set mForm = form
     Set mWatchers = New Collection
+    Set gCSAActiveController = Me
+    mActionNotice = ""
+    mActionIsError = False
     mUpdating = True
     CSA_SetLanguage GetSetting(REG_APP, REG_SECTION, "Language", CSA_LANG_EN)
     BuildLayout
@@ -188,6 +193,8 @@ End Sub
 Public Sub Detach()
     Dim w As clsCSAStairFieldWatcher
     On Error Resume Next
+    gCSAPendingAction = ""
+    If gCSAActiveController Is Me Then Set gCSAActiveController = Nothing
     If Not mWatchers Is Nothing Then
         For Each w In mWatchers
             w.Unbind
@@ -583,6 +590,8 @@ Public Sub OnFieldChanged(ByVal fieldKey As String)
     Dim v As CSAStairInput, msg As String
     Dim newL1 As Double, curJ36 As Double, nextJ36 As Double
     If mUpdating Then Exit Sub
+    mActionNotice = ""
+    mActionIsError = False
 
     ' Keep lower inner support beam anchored at the lower flight joint when L1 changes.
     If fieldKey = "l1" Then
@@ -645,12 +654,15 @@ Private Sub UpdateSummaryBar(ByRef v As CSAStairInput, ByVal valid As Boolean, B
                          CSA_Tr("PV_SPAN") & " " & FormatTrim(totalSpan)
 
     lblSupportSummary.Caption = v.SupportSummary & vbCrLf & "Rebar tab: Crossed / Stepped neck / Flush"
-    If valid Then
-        lblStatus.ForeColor = CLR_TEXT_MUTED
-        lblStatus.Caption = CSA_Tr("READY") & "  |  " & v.SupportSummary & "  |  DimStyle: " & v.DimStyleName
-    Else
+    If Not valid Then
         lblStatus.ForeColor = CLR_ERR_RED
         lblStatus.Caption = msg
+    ElseIf Len(mActionNotice) > 0 Then
+        lblStatus.ForeColor = IIf(mActionIsError, CLR_ERR_RED, CLR_NAVY)
+        lblStatus.Caption = mActionNotice
+    Else
+        lblStatus.ForeColor = CLR_TEXT_MUTED
+        lblStatus.Caption = CSA_Tr("READY") & "  |  " & v.SupportSummary & "  |  DimStyle: " & v.DimStyleName
     End If
 End Sub
 
@@ -874,7 +886,6 @@ Private Function PickInsertionPoint(ByVal promptText As String, ByRef outX As Do
     Dim doc As Object, pt As Variant
     On Error GoTo Cancelled
     Set doc = CSA_CadDocument()
-    mForm.Hide
     pt = doc.Utility.GetPoint(, vbCrLf & promptText)
     outX = CDbl(pt(0))
     outY = CDbl(pt(1))
@@ -1051,124 +1062,171 @@ Private Sub mpgPreview_Change()
     If Not mUpdating Then RefreshPreview
 End Sub
 
+Public Sub RunPendingAction(ByVal actionName As String)
+    Dim px As Double, py As Double
+    Dim errNum As Long, errText As String
+    On Error GoTo Failed
+    Select Case UCase$(Trim$(actionName))
+        Case "PREVIEW"
+            If Not PickInsertionPoint(CSA_Tr("PICK_PREV"), px, py) Then
+                mActionNotice = CSA_Tr("MSG_CANCEL_PICK")
+                mActionIsError = False
+                Exit Sub
+            End If
+            gCSAStair.InsertX = px: gCSAStair.InsertY = py
+            CSA_RenderPreview gCSAStair
+            mActionNotice = CSA_Tr("MSG_PREVIEW_OK")
+            mActionIsError = False
+        Case "DRAW_SECTION"
+            If Not PickInsertionPoint(CSA_Tr("PICK_SEC"), px, py) Then
+                mActionNotice = CSA_Tr("MSG_CANCEL_PICK")
+                mActionIsError = False
+                Exit Sub
+            End If
+            gCSAStair.InsertX = px: gCSAStair.InsertY = py
+            CSA_DrawSectionFinal gCSAStair
+            mActionNotice = CSA_Tr("MSG_SEC_OK") & CSA_LAYER_CONCRETE
+            mActionIsError = False
+        Case "DRAW_PLAN"
+            If Not PickInsertionPoint(CSA_Tr("PICK_PLAN"), px, py) Then
+                mActionNotice = CSA_Tr("MSG_CANCEL_PICK")
+                mActionIsError = False
+                Exit Sub
+            End If
+            gCSAStair.InsertX = px: gCSAStair.InsertY = py
+            CSA_DrawPlanFinal gCSAStair
+            mActionNotice = CSA_Tr("MSG_PLAN_OK") & CSA_LAYER_PLAN
+            mActionIsError = False
+    End Select
+    Exit Sub
+Failed:
+    errNum = Err.Number
+    errText = Trim$(Err.Description)
+    If Len(errText) = 0 Then errText = "AutoCAD error (" & CStr(errNum) & ")."
+    mActionNotice = errText
+    mActionIsError = True
+    MsgBox errText, vbExclamation, "CSA Stair Drawing"
+End Sub
+
 Private Sub cmdResetDefaults_Click()
     Dim savedDim As String
+    mActionNotice = ""
+    mActionIsError = False
     savedDim = CStr(cboDimStyle.Value)
     gCSAStair = CSA_DefaultInput()
     If Len(savedDim) > 0 Then gCSAStair.DimStyleName = savedDim
     WriteForm gCSAStair
+    mActionNotice = CSA_Tr("MSG_RESET_OK")
+    mActionIsError = False
     RefreshPreview
-    lblStatus.ForeColor = CLR_NAVY
-    lblStatus.Caption = CSA_Tr("MSG_RESET_OK")
 End Sub
 
 Private Sub cmdPreview_Click()
-    Dim v As CSAStairInput, msg As String, px As Double, py As Double
+    Dim v As CSAStairInput, msg As String
+    Dim errNum As Long, errText As String
     On Error GoTo Failed
     If Not TryReadForm(v, msg, False, False) Then
+        mActionNotice = msg
+        mActionIsError = True
         lblStatus.ForeColor = CLR_ERR_RED
         lblStatus.Caption = msg
         MsgBox msg, vbExclamation, "CSA Stair Drawing"
         Exit Sub
     End If
-    If Not PickInsertionPoint(CSA_Tr("PICK_PREV"), px, py) Then
-        lblStatus.ForeColor = CLR_TEXT_MUTED
-        lblStatus.Caption = CSA_Tr("MSG_CANCEL_PICK")
-        mForm.Show
-        Exit Sub
-    End If
-    v.InsertX = px: v.InsertY = py
     gCSAStair = v
     SavePreferences gCSAStair
-    CSA_RenderPreview gCSAStair
-    lblStatus.ForeColor = CLR_NAVY
-    lblStatus.Caption = CSA_Tr("MSG_PREVIEW_OK")
-    mForm.Show
-    RefreshPreview
+    gCSAPendingAction = "PREVIEW"
+    mForm.Hide
     Exit Sub
 Failed:
-    On Error Resume Next
-    mForm.Show
+    errNum = Err.Number
+    errText = Trim$(Err.Description)
+    If Len(errText) = 0 Then errText = "AutoCAD error (" & CStr(errNum) & ")."
+    mActionNotice = errText
+    mActionIsError = True
     lblStatus.ForeColor = CLR_ERR_RED
-    lblStatus.Caption = Err.Description
-    MsgBox Err.Description, vbExclamation, "CSA Stair Drawing"
+    lblStatus.Caption = errText
+    MsgBox errText, vbExclamation, "CSA Stair Drawing"
 End Sub
 
 Private Sub cmdDrawSection_Click()
-    Dim v As CSAStairInput, msg As String, px As Double, py As Double
+    Dim v As CSAStairInput, msg As String
+    Dim errNum As Long, errText As String
     On Error GoTo Failed
     If Not TryReadForm(v, msg, False, False) Then
+        mActionNotice = msg
+        mActionIsError = True
         lblStatus.ForeColor = CLR_ERR_RED
         lblStatus.Caption = msg
         MsgBox msg, vbExclamation, "CSA Stair Drawing"
         Exit Sub
     End If
-    If Not PickInsertionPoint(CSA_Tr("PICK_SEC"), px, py) Then
-        lblStatus.ForeColor = CLR_TEXT_MUTED
-        lblStatus.Caption = CSA_Tr("MSG_CANCEL_PICK")
-        mForm.Show
-        Exit Sub
-    End If
-    v.InsertX = px: v.InsertY = py
     gCSAStair = v
     SavePreferences gCSAStair
-    CSA_DrawSectionFinal gCSAStair
-    lblStatus.ForeColor = CLR_NAVY
-    lblStatus.Caption = CSA_Tr("MSG_SEC_OK") & CSA_LAYER_CONCRETE
-    mForm.Show
+    gCSAPendingAction = "DRAW_SECTION"
+    mForm.Hide
     Exit Sub
 Failed:
-    On Error Resume Next
-    mForm.Show
+    errNum = Err.Number
+    errText = Trim$(Err.Description)
+    If Len(errText) = 0 Then errText = "AutoCAD error (" & CStr(errNum) & ")."
+    mActionNotice = errText
+    mActionIsError = True
     lblStatus.ForeColor = CLR_ERR_RED
-    lblStatus.Caption = Err.Description
-    MsgBox Err.Description, vbExclamation, "CSA Stair Drawing"
+    lblStatus.Caption = errText
+    MsgBox errText, vbExclamation, "CSA Stair Drawing"
 End Sub
 
 Private Sub cmdDrawPlan_Click()
-    Dim v As CSAStairInput, msg As String, px As Double, py As Double
+    Dim v As CSAStairInput, msg As String
+    Dim errNum As Long, errText As String
     On Error GoTo Failed
     If Not TryReadForm(v, msg, False, True) Then
+        mActionNotice = msg
+        mActionIsError = True
         lblStatus.ForeColor = CLR_ERR_RED
         lblStatus.Caption = msg
         MsgBox msg, vbExclamation, "CSA Stair Drawing"
         Exit Sub
     End If
-    If Not PickInsertionPoint(CSA_Tr("PICK_PLAN"), px, py) Then
-        lblStatus.ForeColor = CLR_TEXT_MUTED
-        lblStatus.Caption = CSA_Tr("MSG_CANCEL_PICK")
-        mForm.Show
-        Exit Sub
-    End If
-    v.InsertX = px: v.InsertY = py
     gCSAStair = v
     SavePreferences gCSAStair
-    CSA_DrawPlanFinal gCSAStair
-    lblStatus.ForeColor = CLR_NAVY
-    lblStatus.Caption = CSA_Tr("MSG_PLAN_OK") & CSA_LAYER_PLAN
-    mForm.Show
+    gCSAPendingAction = "DRAW_PLAN"
+    mForm.Hide
     Exit Sub
 Failed:
-    On Error Resume Next
-    mForm.Show
+    errNum = Err.Number
+    errText = Trim$(Err.Description)
+    If Len(errText) = 0 Then errText = "AutoCAD error (" & CStr(errNum) & ")."
+    mActionNotice = errText
+    mActionIsError = True
     lblStatus.ForeColor = CLR_ERR_RED
-    lblStatus.Caption = Err.Description
-    MsgBox Err.Description, vbExclamation, "CSA Stair Drawing"
+    lblStatus.Caption = errText
+    MsgBox errText, vbExclamation, "CSA Stair Drawing"
 End Sub
 
 Private Sub cmdClear_Click()
+    Dim errNum As Long, errText As String
     On Error GoTo Failed
     CSA_ClearPreview
-    lblStatus.ForeColor = CLR_TEXT_MUTED
-    lblStatus.Caption = CSA_Tr("MSG_CLEAR_OK")
+    mActionNotice = CSA_Tr("MSG_CLEAR_OK")
+    mActionIsError = False
+    lblStatus.ForeColor = CLR_NAVY
+    lblStatus.Caption = mActionNotice
     Exit Sub
 Failed:
+    errNum = Err.Number
+    errText = Trim$(Err.Description)
+    If Len(errText) = 0 Then errText = "AutoCAD error (" & CStr(errNum) & ")."
+    mActionNotice = errText
+    mActionIsError = True
     lblStatus.ForeColor = CLR_ERR_RED
-    lblStatus.Caption = Err.Description
-    MsgBox Err.Description, vbExclamation, "CSA Stair Drawing"
+    lblStatus.Caption = errText
+    MsgBox errText, vbExclamation, "CSA Stair Drawing"
 End Sub
 
 Private Sub cmdCancel_Click()
+    gCSAPendingAction = ""
     Unload mForm
 End Sub
 

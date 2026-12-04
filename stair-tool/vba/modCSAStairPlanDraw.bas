@@ -137,7 +137,10 @@ Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSy
         Set ent = CSA_InsertSectionSymbol(pt, sym.mark, 0.01)
         Exit Sub
     End If
+    GoTo FallbackVectorResume
 FallbackVector:
+    Resume FallbackVectorResume
+FallbackVectorResume:
     On Error GoTo 0
     ' Clean vector section arrow + mark fallback (for preview or blank DWGs without Daucat block)
     Set ent = space.AddLine(CSA_Point3D(sym.x, sym.y, 0#), CSA_Point3D(sym.x, sym.y + 180#, 0#))

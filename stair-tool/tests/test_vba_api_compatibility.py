@@ -274,6 +274,35 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                         'modCSAStairSectionDraw.bas', 'modCSAStairSectionTests.bas'):
                 self.assertIn(req, names)
 
+    def test_modal_dispatch_and_error_handler_safety(self):
+        # 1. Form controller must never stack nested modal mForm.Show calls inside button clicks
+        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
+        self.assertNotIn('mForm.Show', ctrl)
+        self.assertIn('Public Sub RunPendingAction(', ctrl)
+        self.assertIn('gCSAPendingAction = "DRAW_SECTION"', ctrl)
+        self.assertIn('Set gCSAActiveController = Me', ctrl)
+        # Never wipe Err.Description with On Error Resume Next before displaying an error
+        self.assertNotRegex(ctrl, r'Failed:\s*\n\s*On Error Resume Next')
+
+        # 2. Main entry dispatches pending form actions outside the modal .Show loop
+        main = (VBA / 'modCSAStairMain.bas').read_text()
+        self.assertIn('Public gCSAPendingAction As String', main)
+        self.assertIn('Public gCSAActiveController As clsCSAStairFormController', main)
+        self.assertIn('gCSAActiveController.RunPendingAction actionName', main)
+
+        # 3. Section & plan renderers must not leak active VBA error-handler state without Resume
+        draw = (VBA / 'modCSAStairSectionDraw.bas').read_text()
+        for sym in ('TryAddEntityObstacle', 'TryInsertSectionBlock', 'TryGetBBox',
+                    'doc.Regen CSA_AC_ACTIVE_VIEWPORT'):
+            self.assertIn(sym, draw)
+        self.assertNotIn('On Error GoTo NextEnt', draw)
+        self.assertNotIn('On Error GoTo FallbackCallout', draw)
+        self.assertNotIn('On Error GoTo FallbackLevel', draw)
+        self.assertNotIn('On Error GoTo FallbackDaucat', draw)
+
+        plan_draw = (VBA / 'modCSAStairPlanDraw.bas').read_text()
+        self.assertIn('Resume FallbackVectorResume', plan_draw)
+
 
 if __name__ == '__main__':
     unittest.main()
