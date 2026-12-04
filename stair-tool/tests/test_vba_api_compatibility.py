@@ -130,15 +130,19 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                      'chkSectionSymbol', 'chkStepCounts',
                      'txtFlight1', 'txtFlight2', 'txtFlight3', 'txtTread', 'txtLanding',
                      'txtWellGap', 'cboDirection', 'PickInsertionPoint',
-                     'imgSectionPreview', 'imgPlanPreview', 'lblSummary',
+                     'imgSectionPreview', 'imgPlanPreview', 'imgBothPreview',
+                     'btnZoomFit', 'btnZoomLower', 'btnZoomUpper', 'btnZoomOuter',
+                     'lblSummary', 'mForm.Repaint',
                      'chkDimensions', 'chkRebar', 'chkCreateLayers',
-                     'cmdResetDefaults', 'cmdPreview', 'cmdDrawSection', 'cmdDrawPlan',
+                     'cmdResetDefaults', 'cmdDrawSection', 'cmdDrawPlan',
                      'cmdClear', 'cmdCancel'):
             self.assertIn(name, ctrl)
-        for removed in ('cmdPickPoint', 'cmdLoadExcel', 'chkOpenExcel', 'CSA_LoadInputFromExcel', 'CSA_PickExcelFile'):
+        for removed in ('cmdPickPoint', 'cmdPreview', 'cmdLoadExcel', 'chkOpenExcel',
+                        'CSA_LoadInputFromExcel', 'CSA_PickExcelFile'):
             self.assertNotIn(removed, ctrl)
         self.assertIn('CSA_RenderSectionBitmap', ctrl)
         self.assertIn('CSA_RenderPlanBitmap', ctrl)
+        self.assertIn('CSA_RenderBothBitmap', ctrl)
 
     def test_vba_packages_have_crlf_line_endings(self):
         for zip_name in ('CSA_Stair_VBA_API_2018-2027.zip', 'CSA_Stair_VBA_UI_2018-2027.zip'):
@@ -302,6 +306,42 @@ class VbaApiCompatibilityTests(unittest.TestCase):
 
         plan_draw = (VBA / 'modCSAStairPlanDraw.bas').read_text()
         self.assertIn('Resume FallbackVectorResume', plan_draw)
+
+    def test_dot_block_tie_layer_native_leaders_and_live_preview(self):
+        types_src = (VBA / 'modCSAStairTypes.bas').read_text()
+        for expected in ('CSA_BLOCK_DOT As String = "CHAM THEP"',
+                         'CSA_DOT_BLOCK_SCALE As Double = 0.65#',
+                         'CSA_DOT_OFFSET_MM As Double = 15#',
+                         'CSA_LEADER_SCALE As Double = 0.25#',
+                         'CSA_LAYER_TIE As String = "19-CSA-Tie"',
+                         'v.DotBlankSizeMm = 150#',
+                         'v.TickSizeMm = 100#'):
+            self.assertIn(expected, types_src)
+
+        geom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
+        self.assertIn('AddRoundedRectPoly m, rBox, CSA_LAYER_TIE', geom)
+        self.assertIn('rad = cover + CSA_DOT_OFFSET_MM', geom)
+        self.assertIn('dotRad = cover + CSA_DOT_OFFSET_MM', geom)
+
+        draw = (VBA / 'modCSAStairSectionDraw.bas').read_text()
+        for expected in ('AC_LINE_WITH_ARROW As Long = 2',
+                         'AC_ARROW_ARCH_TICK As Long = 4',
+                         'AC_ARROW_ORIGIN As Long = 7',
+                         'SecBlockExists(doc, CSA_BLOCK_DOT)',
+                         'CSA_DOT_BLOCK_SCALE',
+                         'TryAddCalloutLeader',
+                         'space.AddLeader(pts, annotObj, AC_LINE_WITH_ARROW)',
+                         'ldr.ArrowheadType = IIf(isDot, AC_ARROW_ORIGIN, AC_ARROW_ARCH_TICK)',
+                         'ldr.ScaleFactor = CSA_LEADER_SCALE',
+                         'ldrLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_DIM)'):
+            self.assertIn(expected, draw)
+
+        fp = (VBA / 'modCSAStairFormPreview.bas').read_text()
+        for expected in ('CLR_TIE As Long = &HD200D2',
+                         'CSA_RenderBothBitmap',
+                         'DrawClippedLine',
+                         'ZoomBadgeText'):
+            self.assertIn(expected, fp)
 
 
 if __name__ == '__main__':

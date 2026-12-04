@@ -30,6 +30,7 @@ Private mForm As Object
 Private mWatchers As Collection
 Private mUpdating As Boolean
 Private mLastL1 As Double
+Private mSectionZoom As String
 Private mActionNotice As String
 Private mActionIsError As Boolean
 
@@ -150,12 +151,17 @@ Private txtLanding As MSForms.TextBox
 Private txtWellGap As MSForms.TextBox
 Private WithEvents cboDirection As MSForms.ComboBox
 
-' Preview & status controls
+' Live Preview & status controls
 Private WithEvents mpgParams As MSForms.MultiPage
 Private WithEvents mpgPreview As MSForms.MultiPage
+Private WithEvents btnZoomFit As MSForms.CommandButton
+Private WithEvents btnZoomLower As MSForms.CommandButton
+Private WithEvents btnZoomUpper As MSForms.CommandButton
+Private WithEvents btnZoomOuter As MSForms.CommandButton
 Private imgLogo As MSForms.Image
 Private imgSectionPreview As MSForms.Image
 Private imgPlanPreview As MSForms.Image
+Private imgBothPreview As MSForms.Image
 Private lblSummary As MSForms.Label
 Private lblStatus As MSForms.Label
 
@@ -164,9 +170,8 @@ Private WithEvents chkDimensions As MSForms.CheckBox
 Private WithEvents chkRebar As MSForms.CheckBox
 Private WithEvents chkCreateLayers As MSForms.CheckBox
 
-' Bottom action buttons (100% UI workflow, no Excel button)
+' Bottom action buttons (100% UI live preview workflow; no CAD Preview button needed)
 Private WithEvents cmdResetDefaults As MSForms.CommandButton
-Private WithEvents cmdPreview As MSForms.CommandButton
 Private WithEvents cmdDrawSection As MSForms.CommandButton
 Private WithEvents cmdDrawPlan As MSForms.CommandButton
 Private WithEvents cmdClear As MSForms.CommandButton
@@ -176,6 +181,7 @@ Public Sub Attach(ByVal form As Object)
     Set mForm = form
     Set mWatchers = New Collection
     Set gCSAActiveController = Me
+    mSectionZoom = "FIT"
     mActionNotice = ""
     mActionIsError = False
     mUpdating = True
@@ -186,6 +192,7 @@ Public Sub Attach(ByVal form As Object)
     mLastL1 = gCSAStair.LowerLandingLen
     ApplyLanguage
     WriteForm gCSAStair
+    UpdateZoomButtons
     mUpdating = False
     RefreshPreview
 End Sub
@@ -204,6 +211,7 @@ Public Sub Detach()
     Set imgLogo = Nothing
     Set imgSectionPreview = Nothing
     Set imgPlanPreview = Nothing
+    Set imgBothPreview = Nothing
     Set mForm = Nothing
 End Sub
 
@@ -215,14 +223,14 @@ Private Sub BuildLayout()
     Dim rowY As Double, rowStep As Double
 
     mForm.Caption = "Stair Drawing  |  CSA Tools"
-    mForm.Width = 804
+    mForm.Width = 840
     mForm.Height = 562
     mForm.BackColor = CLR_FORM_BG
     mForm.Font.Name = "Segoe UI"
     mForm.Font.Size = 9
 
     ' --- Header Bar ---
-    Set hdr = AddFrame(mForm, "fraHeader", 0, 0, 798, 52, CLR_CARD_BG)
+    Set hdr = AddFrame(mForm, "fraHeader", 0, 0, 834, 52, CLR_CARD_BG)
     Set imgLogo = hdr.Controls.Add("Forms.Image.1", "imgLogo", True)
     imgLogo.Left = 12: imgLogo.Top = 8: imgLogo.Width = 36: imgLogo.Height = 36
     imgLogo.BorderStyle = 0
@@ -236,14 +244,14 @@ Private Sub BuildLayout()
     Set lblSubTitle = AddLabel(hdr, "lblSubTitle", "CSA TOOLS  |  STAIR DRAWING", 56, 30, 300, 14, 8, False, CLR_TEXT_MUTED)
 
     Set cboLanguage = hdr.Controls.Add("Forms.ComboBox.1", "cboLanguage", True)
-    cboLanguage.Left = 542: cboLanguage.Top = 15: cboLanguage.Width = 106: cboLanguage.Height = 20
+    cboLanguage.Left = 578: cboLanguage.Top = 15: cboLanguage.Width = 106: cboLanguage.Height = 20
     cboLanguage.Font.Name = "Segoe UI": cboLanguage.Font.Size = 8.5
     cboLanguage.Style = 2 ' fmStyleDropDownList
     cboLanguage.AddItem CSA_Tr("EN_NAME")
     cboLanguage.AddItem CSA_Tr("VI_NAME")
     cboLanguage.ListIndex = IIf(CSA_CurrentLang() = CSA_LANG_VI, 1, 0)
 
-    Set lblAuthor = AddLabel(hdr, "lblAuthor", "Author: CoAnTran", 656, 18, 128, 16, 9, True, CLR_NAVY)
+    Set lblAuthor = AddLabel(hdr, "lblAuthor", "Author: CoAnTran", 692, 18, 128, 16, 9, True, CLR_NAVY)
     lblAuthor.Font.Italic = True
     lblAuthor.TextAlign = 3 ' fmTextAlignRight
 
@@ -392,51 +400,67 @@ Private Sub BuildLayout()
     cboDirection.AddItem "UP"
     cboDirection.AddItem "DN"
 
-    ' --- Right Panel: Live Preview ---
-    Set rightPanel = AddFrame(mForm, "fraPreview", 304, 58, 484, 382, CLR_CARD_BG)
-    Set lblPreviewHdr = AddSectionBanner(rightPanel, "lblPreviewHdr", "  Preview", 482)
+    ' --- Right Panel: Instant Live Preview (Section, Plan, and Simultaneous Split View) ---
+    Set rightPanel = AddFrame(mForm, "fraPreview", 304, 58, 520, 382, CLR_CARD_BG)
+    Set lblPreviewHdr = AddSectionBanner(rightPanel, "lblPreviewHdr", "  Live Preview", 518)
+
+    Set btnZoomFit = AddButton(rightPanel, "btnZoomFit", "Fit All", 6, 23, 123, 19, CLR_ACCENT_BTN)
+    btnZoomFit.Font.Size = 8
+    Set btnZoomLower = AddButton(rightPanel, "btnZoomLower", "Lower Joint", 133, 23, 123, 19, CLR_SUMMARY_BG)
+    btnZoomLower.Font.Size = 8
+    Set btnZoomUpper = AddButton(rightPanel, "btnZoomUpper", "Upper Joint", 260, 23, 123, 19, CLR_SUMMARY_BG)
+    btnZoomUpper.Font.Size = 8
+    Set btnZoomOuter = AddButton(rightPanel, "btnZoomOuter", "Outer Beams", 387, 23, 123, 19, CLR_SUMMARY_BG)
+    btnZoomOuter.Font.Size = 8
 
     Set mpgPreview = rightPanel.Controls.Add("Forms.MultiPage.1", "mpgPreview", True)
-    mpgPreview.Left = 6: mpgPreview.Top = 24: mpgPreview.Width = 470: mpgPreview.Height = 310
+    mpgPreview.Left = 6: mpgPreview.Top = 45: mpgPreview.Width = 506: mpgPreview.Height = 289
     mpgPreview.Font.Name = "Segoe UI": mpgPreview.Font.Size = 9
+    mpgPreview.Pages.Add "pagBoth", "Section + Plan"
 
     Set imgSectionPreview = mpgPreview.Pages(0).Controls.Add("Forms.Image.1", "imgSectionPreview", True)
     imgSectionPreview.Left = 4: imgSectionPreview.Top = 4
-    imgSectionPreview.Width = 454: imgSectionPreview.Height = 276
+    imgSectionPreview.Width = 490: imgSectionPreview.Height = 255
     imgSectionPreview.BorderStyle = 0
     imgSectionPreview.BackColor = CLR_CARD_BG
     imgSectionPreview.PictureSizeMode = 0
 
     Set imgPlanPreview = mpgPreview.Pages(1).Controls.Add("Forms.Image.1", "imgPlanPreview", True)
     imgPlanPreview.Left = 4: imgPlanPreview.Top = 4
-    imgPlanPreview.Width = 454: imgPlanPreview.Height = 276
+    imgPlanPreview.Width = 490: imgPlanPreview.Height = 255
     imgPlanPreview.BorderStyle = 0
     imgPlanPreview.BackColor = CLR_CARD_BG
     imgPlanPreview.PictureSizeMode = 0
 
-    Set lblSummary = AddLabel(rightPanel, "lblSummary", "", 6, 338, 470, 20, 8.5, True, CLR_NAVY)
+    Set imgBothPreview = mpgPreview.Pages(2).Controls.Add("Forms.Image.1", "imgBothPreview", True)
+    imgBothPreview.Left = 4: imgBothPreview.Top = 4
+    imgBothPreview.Width = 490: imgBothPreview.Height = 255
+    imgBothPreview.BorderStyle = 0
+    imgBothPreview.BackColor = CLR_CARD_BG
+    imgBothPreview.PictureSizeMode = 0
+
+    Set lblSummary = AddLabel(rightPanel, "lblSummary", "", 6, 338, 506, 20, 8.5, True, CLR_NAVY)
     lblSummary.BackStyle = 1 ' fmBackStyleOpaque
     lblSummary.BackColor = CLR_SUMMARY_BG
     lblSummary.TextAlign = 2 ' fmTextAlignCenter
 
-    Set lblStatus = AddLabel(rightPanel, "lblStatus", "Ready", 8, 360, 466, 18, 8, False, CLR_TEXT_MUTED)
+    Set lblStatus = AddLabel(rightPanel, "lblStatus", "Ready", 8, 360, 502, 18, 8, False, CLR_TEXT_MUTED)
 
     ' --- Bottom Panel: Master Options (Zero Excel) ---
-    Set optPanel = AddFrame(mForm, "fraOptions", 10, 446, 778, 44, CLR_CARD_BG)
-    Set lblOptionsHdr = AddSectionBanner(optPanel, "lblOptionsHdr", "  Options", 776)
+    Set optPanel = AddFrame(mForm, "fraOptions", 10, 446, 814, 44, CLR_CARD_BG)
+    Set lblOptionsHdr = AddSectionBanner(optPanel, "lblOptionsHdr", "  Options", 812)
 
-    Set chkDimensions = AddCheck(optPanel, "chkDimensions", "Draw Dimensions", 14, 23, 185)
-    Set chkRebar = AddCheck(optPanel, "chkRebar", "Draw Reinforcement", 240, 23, 195)
-    Set chkCreateLayers = AddCheck(optPanel, "chkCreateLayers", "Create CSA Layers", 480, 23, 195)
+    Set chkDimensions = AddCheck(optPanel, "chkDimensions", "Draw Dimensions", 14, 23, 200)
+    Set chkRebar = AddCheck(optPanel, "chkRebar", "Draw Reinforcement", 260, 23, 210)
+    Set chkCreateLayers = AddCheck(optPanel, "chkCreateLayers", "Create CSA Layers", 520, 23, 210)
 
-    ' --- Bottom Action Buttons ---
-    Set cmdResetDefaults = AddButton(mForm, "cmdResetDefaults", "Defaults", 10, 498, 122, 28, CLR_SUMMARY_BG)
-    Set cmdPreview = AddButton(mForm, "cmdPreview", "Preview", 141, 498, 123, 28, CLR_ACCENT_BTN)
-    cmdPreview.Font.Bold = True
-    Set cmdDrawSection = AddButton(mForm, "cmdDrawSection", "Draw Section", 273, 498, 123, 28, CLR_SUMMARY_BG)
-    Set cmdDrawPlan = AddButton(mForm, "cmdDrawPlan", "Draw Plan", 405, 498, 123, 28, CLR_SUMMARY_BG)
-    Set cmdClear = AddButton(mForm, "cmdClear", "Clear", 537, 498, 121, 28, CLR_SUMMARY_BG)
-    Set cmdCancel = AddButton(mForm, "cmdCancel", "Cancel", 667, 498, 121, 28, CLR_SUMMARY_BG)
+    ' --- Bottom Action Buttons (Live Preview replaces CAD Preview button) ---
+    Set cmdResetDefaults = AddButton(mForm, "cmdResetDefaults", "Defaults", 10, 498, 146, 28, CLR_SUMMARY_BG)
+    Set cmdDrawSection = AddButton(mForm, "cmdDrawSection", "Draw Section", 166, 498, 178, 28, CLR_ACCENT_BTN)
+    cmdDrawSection.Font.Bold = True
+    Set cmdDrawPlan = AddButton(mForm, "cmdDrawPlan", "Draw Plan", 354, 498, 166, 28, CLR_SUMMARY_BG)
+    Set cmdClear = AddButton(mForm, "cmdClear", "Clear", 530, 498, 142, 28, CLR_SUMMARY_BG)
+    Set cmdCancel = AddButton(mForm, "cmdCancel", "Cancel", 682, 498, 142, 28, CLR_SUMMARY_BG)
 End Sub
 
 Private Sub ApplyLanguage()
@@ -457,6 +481,11 @@ Private Sub ApplyLanguage()
     mpgParams.Pages(3).Caption = CSA_Tr("TAB_DISPLAY")
     mpgPreview.Pages(0).Caption = CSA_Tr("TAB_SECTION")
     mpgPreview.Pages(1).Caption = CSA_Tr("TAB_PLAN")
+    mpgPreview.Pages(2).Caption = CSA_Tr("TAB_BOTH")
+    btnZoomFit.Caption = CSA_Tr("PV_ZOOM_FIT")
+    btnZoomLower.Caption = CSA_Tr("PV_ZOOM_LOW")
+    btnZoomUpper.Caption = CSA_Tr("PV_ZOOM_UP")
+    btnZoomOuter.Caption = CSA_Tr("PV_ZOOM_OUT")
 
     lblStairName.Caption = CSA_Tr("STAIR_NAME")
     lblSectionMark.Caption = CSA_Tr("SEC_MARK")
@@ -515,7 +544,6 @@ Private Sub ApplyLanguage()
     chkCreateLayers.Caption = CSA_Tr("OPT_LAYERS")
 
     cmdResetDefaults.Caption = CSA_Tr("BTN_DEFAULTS")
-    cmdPreview.Caption = CSA_Tr("BTN_PREVIEW")
     cmdDrawSection.Caption = CSA_Tr("BTN_SECTION")
     cmdDrawPlan.Caption = CSA_Tr("BTN_PLAN")
     cmdClear.Caption = CSA_Tr("BTN_CLEAR")
@@ -569,8 +597,8 @@ Private Sub LoadCadDimStyles()
     Exit Sub
 Fallback:
     cboDimStyle.Clear
-    cboDimStyle.AddItem "GB 25"
     cboDimStyle.AddItem "CSA 25"
+    cboDimStyle.AddItem "GB 25"
     cboDimStyle.ListIndex = 0
 End Sub
 
@@ -584,6 +612,46 @@ Private Sub LoadSavedPreferences(ByRef v As CSAStairInput)
     ElseIf cboDimStyle.ListIndex >= 0 Then
         v.DimStyleName = CStr(cboDimStyle.Value)
     End If
+End Sub
+
+Private Sub EnsurePreviewTabFor(ByVal domain As String)
+    ' Never pull the user away from simultaneous Section+Plan split view (Tab 2).
+    If mpgPreview Is Nothing Then Exit Sub
+    If mpgPreview.Value = 2 Then Exit Sub
+    If domain = "PLAN" And mpgPreview.Value = 0 Then
+        mUpdating = True
+        mpgPreview.Value = 1
+        mUpdating = False
+    ElseIf domain = "SECTION" And mpgPreview.Value = 1 Then
+        mUpdating = True
+        mpgPreview.Value = 0
+        mUpdating = False
+    End If
+End Sub
+
+Private Sub UpdateZoomButtons()
+    Dim modeU As String
+    modeU = UCase$(Trim$(mSectionZoom))
+    If Len(modeU) = 0 Then modeU = "FIT"
+    btnZoomFit.BackColor = IIf(modeU = "FIT", CLR_ACCENT_BTN, CLR_SUMMARY_BG)
+    btnZoomFit.Font.Bold = (modeU = "FIT")
+    btnZoomLower.BackColor = IIf(modeU = "LOWER", CLR_ACCENT_BTN, CLR_SUMMARY_BG)
+    btnZoomLower.Font.Bold = (modeU = "LOWER")
+    btnZoomUpper.BackColor = IIf(modeU = "UPPER", CLR_ACCENT_BTN, CLR_SUMMARY_BG)
+    btnZoomUpper.Font.Bold = (modeU = "UPPER")
+    btnZoomOuter.BackColor = IIf(modeU = "OUTER", CLR_ACCENT_BTN, CLR_SUMMARY_BG)
+    btnZoomOuter.Font.Bold = (modeU = "OUTER")
+End Sub
+
+Private Sub SetSectionZoom(ByVal modeKey As String)
+    mSectionZoom = modeKey
+    UpdateZoomButtons
+    If mpgPreview.Value = 1 Then
+        mUpdating = True
+        mpgPreview.Value = 0
+        mUpdating = False
+    End If
+    RefreshPreview
 End Sub
 
 Public Sub OnFieldChanged(ByVal fieldKey As String)
@@ -624,6 +692,13 @@ Public Sub OnFieldChanged(ByVal fieldKey As String)
         End If
     End If
 
+    If fieldKey = "plan" Then
+        EnsurePreviewTabFor "PLAN"
+    ElseIf fieldKey = "l1" Or fieldKey = "l2" Or fieldKey = "slab" Or _
+           fieldKey = "beam" Or fieldKey = "rebar" Or fieldKey = "disp" Then
+        EnsurePreviewTabFor "SECTION"
+    End If
+
     RefreshPreview
 End Sub
 
@@ -631,14 +706,22 @@ Public Sub RefreshPreview()
     Dim v As CSAStairInput, msg As String, valid As Boolean
     Dim pxW As Long, pxH As Long
     If mForm Is Nothing Then Exit Sub
-    valid = TryReadForm(v, msg, False, False)
+    valid = TryReadForm(v, msg, False, (mpgPreview.Value = 1))
+    If valid Then gCSAStair = v
     UpdateSummaryBar v, valid, msg
 
     pxW = CSA_FormPointsToPixels(imgSectionPreview.Width)
     pxH = CSA_FormPointsToPixels(imgSectionPreview.Height)
     On Error Resume Next
-    Set imgSectionPreview.Picture = CSA_RenderSectionBitmap(v, pxW, pxH)
-    Set imgPlanPreview.Picture = CSA_RenderPlanBitmap(v, pxW, pxH)
+    Select Case mpgPreview.Value
+        Case 1
+            Set imgPlanPreview.Picture = CSA_RenderPlanBitmap(v, pxW, pxH)
+        Case 2
+            Set imgBothPreview.Picture = CSA_RenderBothBitmap(v, pxW, pxH, mSectionZoom)
+        Case Else
+            Set imgSectionPreview.Picture = CSA_RenderSectionBitmap(v, pxW, pxH, mSectionZoom)
+    End Select
+    mForm.Repaint
     On Error GoTo 0
 End Sub
 
@@ -975,6 +1058,7 @@ Private Sub cboStairType_Change()
         txtFlight3.Value = CStr(v.Flight3Risers)
         mUpdating = False
     End If
+    EnsurePreviewTabFor "PLAN"
     RefreshPreview
 End Sub
 
@@ -983,7 +1067,9 @@ Private Sub cboScale_Change()
 End Sub
 
 Private Sub cboDirection_Change()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "PLAN"
+    RefreshPreview
 End Sub
 
 Private Sub cboDimStyle_Change()
@@ -991,63 +1077,93 @@ Private Sub cboDimStyle_Change()
 End Sub
 
 Private Sub cboBarSymbol_Change()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub cboRebarLayers_Change()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub cboLowerJoint_Change()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub cboUpperJoint_Change()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkUpperLandBars_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkLowerLandBars_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkUpperLandDots_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkLowerLandDots_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkEndHooks_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkNeckStirrups_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkOverallWidth_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkConcreteDetails_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkElevations_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkSectionSymbol_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkStepCounts_Click()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
 End Sub
 
 Private Sub chkDimensions_Click()
@@ -1055,6 +1171,12 @@ Private Sub chkDimensions_Click()
 End Sub
 
 Private Sub chkRebar_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
+End Sub
+
+Private Sub chkCreateLayers_Click()
     If Not mUpdating Then RefreshPreview
 End Sub
 
@@ -1062,21 +1184,27 @@ Private Sub mpgPreview_Change()
     If Not mUpdating Then RefreshPreview
 End Sub
 
+Private Sub btnZoomFit_Click()
+    SetSectionZoom "FIT"
+End Sub
+
+Private Sub btnZoomLower_Click()
+    SetSectionZoom "LOWER"
+End Sub
+
+Private Sub btnZoomUpper_Click()
+    SetSectionZoom "UPPER"
+End Sub
+
+Private Sub btnZoomOuter_Click()
+    SetSectionZoom "OUTER"
+End Sub
+
 Public Sub RunPendingAction(ByVal actionName As String)
     Dim px As Double, py As Double
     Dim errNum As Long, errText As String
     On Error GoTo Failed
     Select Case UCase$(Trim$(actionName))
-        Case "PREVIEW"
-            If Not PickInsertionPoint(CSA_Tr("PICK_PREV"), px, py) Then
-                mActionNotice = CSA_Tr("MSG_CANCEL_PICK")
-                mActionIsError = False
-                Exit Sub
-            End If
-            gCSAStair.InsertX = px: gCSAStair.InsertY = py
-            CSA_RenderPreview gCSAStair
-            mActionNotice = CSA_Tr("MSG_PREVIEW_OK")
-            mActionIsError = False
         Case "DRAW_SECTION"
             If Not PickInsertionPoint(CSA_Tr("PICK_SEC"), px, py) Then
                 mActionNotice = CSA_Tr("MSG_CANCEL_PICK")
@@ -1098,6 +1226,10 @@ Public Sub RunPendingAction(ByVal actionName As String)
             mActionNotice = CSA_Tr("MSG_PLAN_OK") & CSA_LAYER_PLAN
             mActionIsError = False
     End Select
+    If Not lblStatus Is Nothing Then
+        lblStatus.ForeColor = IIf(mActionIsError, CLR_ERR_RED, CLR_NAVY)
+        lblStatus.Caption = mActionNotice
+    End If
     Exit Sub
 Failed:
     errNum = Err.Number
@@ -1105,6 +1237,10 @@ Failed:
     If Len(errText) = 0 Then errText = "AutoCAD error (" & CStr(errNum) & ")."
     mActionNotice = errText
     mActionIsError = True
+    If Not lblStatus Is Nothing Then
+        lblStatus.ForeColor = CLR_ERR_RED
+        lblStatus.Caption = mActionNotice
+    End If
     MsgBox errText, vbExclamation, "CSA Stair Drawing"
 End Sub
 
@@ -1115,38 +1251,12 @@ Private Sub cmdResetDefaults_Click()
     savedDim = CStr(cboDimStyle.Value)
     gCSAStair = CSA_DefaultInput()
     If Len(savedDim) > 0 Then gCSAStair.DimStyleName = savedDim
+    mSectionZoom = "FIT"
+    UpdateZoomButtons
     WriteForm gCSAStair
     mActionNotice = CSA_Tr("MSG_RESET_OK")
     mActionIsError = False
     RefreshPreview
-End Sub
-
-Private Sub cmdPreview_Click()
-    Dim v As CSAStairInput, msg As String
-    Dim errNum As Long, errText As String
-    On Error GoTo Failed
-    If Not TryReadForm(v, msg, False, False) Then
-        mActionNotice = msg
-        mActionIsError = True
-        lblStatus.ForeColor = CLR_ERR_RED
-        lblStatus.Caption = msg
-        MsgBox msg, vbExclamation, "CSA Stair Drawing"
-        Exit Sub
-    End If
-    gCSAStair = v
-    SavePreferences gCSAStair
-    gCSAPendingAction = "PREVIEW"
-    mForm.Hide
-    Exit Sub
-Failed:
-    errNum = Err.Number
-    errText = Trim$(Err.Description)
-    If Len(errText) = 0 Then errText = "AutoCAD error (" & CStr(errNum) & ")."
-    mActionNotice = errText
-    mActionIsError = True
-    lblStatus.ForeColor = CLR_ERR_RED
-    lblStatus.Caption = errText
-    MsgBox errText, vbExclamation, "CSA Stair Drawing"
 End Sub
 
 Private Sub cmdDrawSection_Click()

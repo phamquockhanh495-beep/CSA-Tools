@@ -544,9 +544,9 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
         End If
     Next sideIdx
 
-    ' 4. Transverse distribution lines clearance, dot count <= 2000, and top/bottom overlap
-    dispD = 1.5 * distD
-    dotRad = cover + dispD * 0.5
+    ' 4. Transverse distribution lines clearance (15 mm inward from longitudinal bar), dot count <= 2000, and top/bottom overlap
+    dispD = IIf(distD > 14#, distD, 14#)
+    dotRad = cover + CSA_DOT_OFFSET_MM
     regNames = Array("FLIGHT", "LOWER", "UPPER")
     For rIdx = 0 To 2
         If rIdx = 0 Then
@@ -564,7 +564,7 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
                 SegToPath dLine, pLine
                 If span <= 0.001 Or (span / distSp) > 2000# Or _
                    CSA_PathClearance(pLine, poly) < (dotRad - 0.01) Then
-                    issue = "Transverse bars do not fit cover, or exceed 2000 dots per region/layer. Check BJ36 and slab geometry."
+                    issue = "Transverse bars do not fit cover (15 mm offset), or exceed 2000 dots per region/layer. Check Dist. Rebar and slab geometry."
                     Exit Function
                 End If
             Next layerIdx
@@ -815,7 +815,7 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
             If NeckEnabled(raw, v, isUpper) Then
                 nBox = CalcNeckBox(raw, cover, isUpper)
                 BuildRoundedBox nBox, 4#, rBox
-                AddRoundedRectPoly m, rBox, CSA_LAYER_REBAR
+                AddRoundedRectPoly m, rBox, CSA_LAYER_TIE
                 CalcNeckDots nBox, nDots
                 For k = 0 To 3
                     AddSecDot m, nDots(k).X, nDots(k).Y, 8#, CSA_LAYER_REBAR
@@ -1487,7 +1487,7 @@ Private Function RegionDistLine(ByRef raw() As CSAPt2D, ByVal cover As Double, _
                                 ByVal distDiam As Double, ByVal region As String, _
                                 ByVal isTop As Boolean) As CSASeg2D
     Dim rad As Double, seg As CSASeg2D, span As Double, dx As Double, dy As Double, res As CSASeg2D
-    rad = cover + (1.5 * distDiam) * 0.5
+    rad = cover + CSA_DOT_OFFSET_MM
     If region = "FLIGHT" Then
         If isTop Then
             seg = CSA_OffsetSeg(raw(2), raw(3), -rad)

@@ -19,6 +19,12 @@ Public Const CSA_LAYER_CUT As String = "22-CSA-NC"
 Public Const CSA_PREVIEW_APP As String = "CSA_STAIR_PREVIEW"
 Public Const CSA_FINAL_APP As String = "CSA_STAIR_FINAL"
 
+' Dot rebar block ("CHAM THEP" @ 0.65 scale, 15 mm from longitudinal bar) & native Leader scale
+Public Const CSA_BLOCK_DOT As String = "CHAM THEP"
+Public Const CSA_DOT_BLOCK_SCALE As Double = 0.65#
+Public Const CSA_DOT_OFFSET_MM As Double = 15#
+Public Const CSA_LEADER_SCALE As Double = 0.25#
+
 Public Const CSA_VIEW_SECTION As String = "SECTION"
 Public Const CSA_VIEW_PLAN As String = "PLAN"
 
@@ -142,7 +148,7 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.TopElevation = 2.25
     v.FloorHeight = 2200#
     v.ScaleText = "1:25"
-    v.DimStyleName = "GB 25"
+    v.DimStyleName = "CSA 25"
     v.StartDirection = "UP"
     v.InsertX = 0#
     v.InsertY = 0#
@@ -185,7 +191,7 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.CreateLayers = True
     v.TitleHeightMm = 200#
     v.DimSpacingMm = 400#
-    v.DotBlankSizeMm = 60#
+    v.DotBlankSizeMm = 150#
     v.TickSizeMm = 100#
     v.DrawOverallWidth = True
     v.DrawConcreteDetails = True

@@ -97,26 +97,27 @@ Public Sub CSA_TestSectionParity()
     RequireClose upTopPoly.ys(3), 1982.2527, 0.02, "TH2 UpTop mid-waist knee Y"
     RequireClose upTopPoly.xs(4), 4827.8446, 0.02, "TH2 UpTop diagonal tip X"
 
-    ' 1d. Automatic R4 neck stirrup + 4%%C8 corner bars when NeckHeight >= 200 mm (even with beam & toggle Off!)
+    ' 1d. Automatic R4 neck stirrup on 19-CSA-Tie + 4%%C8 corner bars when NeckHeight >= 200 mm (even with beam & toggle Off!)
     foundNeckTie = 0: found4d8 = False
     For i = 0 To m.polyCount - 1
         If m.polys(i).closed And m.polys(i).ptCount = 8 And _
+           m.polys(i).layerName = CSA_LAYER_TIE And _
            Abs(m.polys(i).bulges(1) - 0.414213562373095) < 0.0001 Then
             foundNeckTie = foundNeckTie + 1
         End If
     Next i
-    RequireSec foundNeckTie = 1, "Expected 1 automatic R4 neck stirrup for lower neck >= 200mm, got " & CStr(foundNeckTie)
+    RequireSec foundNeckTie = 1, "Expected 1 automatic R4 neck stirrup on 19-CSA-Tie for lower neck >= 200mm, got " & CStr(foundNeckTie)
     For i = 0 To m.calloutCount - 1
         If m.callouts(i).barSpecText = "4%%C8" Then found4d8 = True
     Next i
     RequireSec found4d8, "Missing automatic 4%%C8 corner bar callout for lower neck >= 200mm."
 
-    ' 1e. Exact callout 50 mm horizontal separation (callout 0 = flight bot, 1 = flight top)
-    RequireClose m.callouts(0).targetX, 3613.0181, 0.02, "Flight bot callout target X"
-    RequireClose m.callouts(0).targetY, 1122.5087, 0.02, "Flight bot callout target Y"
+    ' 1e. Exact callout 50 mm horizontal separation with 15 mm dot-to-bar offset (callout 0 = flight bot, 1 = flight top)
+    RequireClose m.callouts(0).targetX, 3610.0226, 0.02, "Flight bot callout target X"
+    RequireClose m.callouts(0).targetY, 1120.7827, 0.02, "Flight bot callout target Y"
     RequireSec m.callouts(0).isRight = True, "Flight bot label must sit on RIGHT."
-    RequireClose m.callouts(1).targetX, 3981.858, 0.02, "Flight top callout target X"
-    RequireClose m.callouts(1).targetY, 1438.9016, 0.02, "Flight top callout target Y"
+    RequireClose m.callouts(1).targetX, 3984.8535, 0.02, "Flight top callout target X"
+    RequireClose m.callouts(1).targetY, 1440.6276, 0.02, "Flight top callout target Y"
     RequireSec m.callouts(1).isRight = False, "Flight top label must sit on LEFT."
 
     ' 2. Shallow 200 mm lower beam (no neck) with BeamDrop & 30d must FAIL preflight without shortening anchor!
@@ -195,11 +196,12 @@ Public Sub CSA_TestSectionParity()
     foundNeckTie = 0: found4d8 = False
     For i = 0 To m.polyCount - 1
         If m.polys(i).closed And m.polys(i).ptCount = 8 And _
+           m.polys(i).layerName = CSA_LAYER_TIE And _
            Abs(m.polys(i).bulges(1) - 0.414213562373095) < 0.0001 Then
             foundNeckTie = foundNeckTie + 1
         End If
     Next i
-    RequireSec foundNeckTie = 2, "Expected 2 R4 rounded neck stirrups, got " & CStr(foundNeckTie)
+    RequireSec foundNeckTie = 2, "Expected 2 R4 rounded neck stirrups on 19-CSA-Tie, got " & CStr(foundNeckTie)
     For i = 0 To m.calloutCount - 1
         If m.callouts(i).barSpecText = "4%%C8" Then found4d8 = True
     Next i

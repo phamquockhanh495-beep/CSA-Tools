@@ -1,21 +1,26 @@
 Attribute VB_Name = "modCSAStairSectionDraw"
 Option Explicit
 
-' ActiveX renderer for CSASectionModel with 1:1 Lisp v5.6 parity:
+' ActiveX renderer for CSASectionModel with CSA CAD standard parity:
 ' - Transactional StartUndoMark / EndUndoMark with full rollback on error
-' - Real CSA blocks (Cao do 0.25, Daucat 0.01, CSA_Sohieu-KCthep 1.0) on both
-'   Preview and Final (with vector fallback only when a block is missing)
-' - R4 rounded neck stirrup bulges and solid filled 1.5*d LWPOLYLINE dots
+' - Real CSA blocks (Cao do 0.25, Daucat 0.01, CSA_Sohieu-KCthep 1.0, CHAM THEP 0.65)
+'   on both Preview and Final (with vector fallback only when a block is missing)
+' - R4 rounded neck stirrup bulges on 19-CSA-Tie and CHAM THEP dot rebar @ 0.65 scale
 ' - DK-KC Arial StyleName override, ReverseNote for right-side labels, exact NoteShift
 ' - 144-candidate collision avoidance + guaranteed outer-row fallback against
 '   ModelSpace entities and planned rebar/dots
-' - Explicit DotBlank circle (with leader trimmed to radius) and ArchTick marker
+' - Native AutoCAD Leader on 04-CSA-Dim (Origin indicator for dots, Arch tick for bars, scale 0.25)
 ' - GetBoundingBox-centered Title + MAT CAT + Daucat caption
 
 Private Const PI_HALF As Double = 1.5707963267949
 Private Const ARCH_HALF_FACTOR As Double = 0.353553390593274 ' sqrt(2)/4
 Private Const COL_MARGIN As Double = 20#
 Private Const COL_GRID_STEP As Double = 200#
+Private Const AC_LINE_WITH_ARROW As Long = 2
+Private Const AC_ARROW_ARCH_TICK As Long = 4
+Private Const AC_ARROW_ORIGIN As Long = 7
+Private Const AC_COLOR_BYLAYER As Long = 256
+Private Const AC_LWT_BYBLOCK As Long = -2
 
 Private Type CSASecObstacle
     isBox As Boolean
@@ -30,7 +35,8 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     Dim m As CSASectionModel
     Dim doc As Object, space As Object, created As Collection
     Dim i As Long, targetLayer As String, allowCreate As Boolean
-    Dim hasCaoDo As Boolean, hasDaucat As Boolean, hasBarNote As Boolean, hasDimStyle As Boolean
+    Dim hasCaoDo As Boolean, hasDaucat As Boolean, hasBarNote As Boolean
+    Dim hasDotBlock As Boolean, hasDimStyle As Boolean
     Dim arialStyle As String, appTag As String
     Dim dimTextH As Double, firstDim As Object, dObj As Object
     Dim obs() As CSASecObstacle, obsCount As Long, obsCap As Long
@@ -48,7 +54,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     Set created = New Collection
     allowCreate = v.CreateLayers
     appTag = IIf(isPreview, CSA_PREVIEW_APP, CSA_FINAL_APP)
-    dotSize = IIf(v.DotBlankSizeMm > 0#, v.DotBlankSizeMm, 60#)
+    dotSize = IIf(v.DotBlankSizeMm > 0#, v.DotBlankSizeMm, 150#)
     tickSize = IIf(v.TickSizeMm > 0#, v.TickSizeMm, 100#)
 
     On Error GoTo Failed
@@ -64,6 +70,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     hasCaoDo = SecBlockExists(doc, "Cao do")
     hasDaucat = SecBlockExists(doc, "Daucat")
     hasBarNote = SecBlockExists(doc, "CSA_Sohieu-KCthep")
+    hasDotBlock = SecBlockExists(doc, CSA_BLOCK_DOT)
     hasDimStyle = SecDimStyleExists(doc, v.DimStyleName)
     arialStyle = CSA_ResolveArialStyle(doc)
 
@@ -125,18 +132,19 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
         End If
     Next i
 
-    ' 7. Solid filled 1.5*d LWPOLYLINE transverse & neck corner dots
-    stage = "Rebar: draw solid transverse dots"
+    ' 7. Dot rebar blocks (CHAM THEP @ scale 0.65, fallback to solid LWPOLYLINE if missing)
+    stage = "Rebar: draw transverse dots"
     For i = 0 To m.dotCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.dots(i).layerName)
-        DrawSolidRebarDot space, m.dots(i), targetLayer, appTag, created
+        DrawSolidRebarDot space, m.dots(i), targetLayer, hasDotBlock, appTag, created
     Next i
 
-    ' 8. Rebar callouts (CSA_Sohieu-KCthep 1.0, Arial DK-KC, ReverseNote, collision avoidance)
+    ' 8. Rebar callouts (CSA_Sohieu-KCthep 1.0 + native Leader on 04-CSA-Dim)
     stage = "Rebar: place callouts and markers"
     For i = 0 To m.calloutCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.callouts(i).layerName)
-        DrawSecCallout space, doc, m.callouts(i), targetLayer, hasBarNote, arialStyle, _
+        DrawSecCallout space, doc, m.callouts(i), targetLayer, isPreview, _
+                       v.DimStyleName, hasDimStyle, hasBarNote, arialStyle, _
                        dimTextH, dotSize, tickSize, appTag, created, obs, obsCount, obsCap
     Next i
 
@@ -199,6 +207,9 @@ Private Sub PrepareFinalSectionLayers(ByRef m As CSASectionModel, ByVal allowCre
     For i = 0 To m.calloutCount - 1
         CSA_EnsureLayer m.callouts(i).layerName, CSA_DefaultLayerColor(m.callouts(i).layerName), allowCreate
     Next i
+    If m.calloutCount > 0 Then
+        CSA_EnsureLayer CSA_LAYER_DIM, CSA_DefaultLayerColor(CSA_LAYER_DIM), allowCreate
+    End If
     For i = 0 To m.textCount - 1
         CSA_EnsureLayer m.texts(i).layerName, CSA_DefaultLayerColor(m.texts(i).layerName), allowCreate
     Next i
@@ -265,10 +276,18 @@ Private Sub DrawSecLine(ByVal space As Object, ByRef seg As CSASecLine, _
 End Sub
 
 Private Sub DrawSolidRebarDot(ByVal space As Object, ByRef dot As CSASecDot, _
-                              ByVal layerName As String, ByVal appTag As String, _
-                              ByVal created As Collection)
-    ' Exact port of csar:dot: closed 2-vertex LWPOLYLINE with bulge=1.0 and ConstantWidth=drawD/2.
+                              ByVal layerName As String, ByVal hasDotBlock As Boolean, _
+                              ByVal appTag As String, ByVal created As Collection)
+    ' Inserts CSA dot rebar block "CHAM THEP" at scale 0.65 on 18-CSA-Reinf (ByLayer).
+    ' Falls back to solid filled LWPOLYLINE dot only when CHAM THEP is missing in a bare DWG.
+    Dim blkObj As Object
     Dim drawDiam As Double, coords(0 To 3) As Double, ent As Object
+    If hasDotBlock Then
+        Set blkObj = TryInsertSectionBlock(space, CSA_BLOCK_DOT, layerName, _
+                                           CSA_Point3D(dot.cx, dot.cy, 0#), _
+                                           CSA_DOT_BLOCK_SCALE, Empty, Empty, appTag, created)
+        If Not blkObj Is Nothing Then Exit Sub
+    End If
     drawDiam = 1.5 * dot.trueDiamMm
     If drawDiam <= 0.001 Then drawDiam = 12#
     coords(0) = dot.cx - drawDiam * 0.25: coords(1) = dot.cy
@@ -444,9 +463,10 @@ End Function
 ' REBAR CALLOUTS, ARIAL OVERRIDE, REVERSE-NOTE, COLLISION AVOIDANCE & MARKERS
 ' =============================================================================
 Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co As CSASecCallout, _
-                           ByVal layerName As String, ByVal hasBarNote As Boolean, _
-                           ByVal arialStyle As String, ByVal dimTextH As Double, _
-                           ByVal dotSize As Double, ByVal tickSize As Double, _
+                           ByVal layerName As String, ByVal isPreview As Boolean, _
+                           ByVal dimStyleName As String, ByVal hasDimStyle As Boolean, _
+                           ByVal hasBarNote As Boolean, ByVal arialStyle As String, _
+                           ByVal dimTextH As Double, ByVal dotSize As Double, ByVal tickSize As Double, _
                            ByVal appTag As String, ByVal created As Collection, _
                            ByRef obs() As CSASecObstacle, ByRef obsCount As Long, ByRef obsCap As Long)
     Dim margin As Double, noteObj As Object, textAtt As Object, placedBlock As Boolean
@@ -458,6 +478,7 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
     Dim p0 As CSAPt2D, p1 As CSAPt2D, p2 As CSAPt2D, p0Trim As CSAPt2D
     Dim routeCoords(0 To 5) As Double, plObj As Object, circObj As Object
     Dim halfTick As Double, tickCoords(0 To 3) As Double, tickObj As Object
+    Dim ldrLayer As String, ldrObj As Object
 
     margin = IIf(0.2 * dimTextH > 10#, 0.2 * dimTextH, 10#)
     placedBlock = False
@@ -550,34 +571,83 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
                             obs, obsCount, obsCap, shelfY, farX
     End If
 
+    ldrLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_DIM)
     p0 = CSA_Pt(co.targetX, co.targetY)
     p1 = CSA_Pt(co.targetX, shelfY)
     p2 = CSA_Pt(farX, shelfY)
-    If co.isDot Then
-        p0Trim = CSA_AdvancePt(p0, p1, dotSize * 0.5)
-        Set circObj = space.AddCircle(CSA_Point3D(co.targetX, co.targetY, 0#), dotSize * 0.5)
-        TrackEntity circObj, layerName, appTag, created
-    Else
-        p0Trim = p0
-        halfTick = tickSize * ARCH_HALF_FACTOR
-        tickCoords(0) = co.targetX - halfTick: tickCoords(1) = co.targetY + halfTick
-        tickCoords(2) = co.targetX + halfTick: tickCoords(3) = co.targetY - halfTick
-        Set tickObj = space.AddLightWeightPolyline(tickCoords)
-        tickObj.Closed = False
-        tickObj.ConstantWidth = tickSize / 8#
-        TrackEntity tickObj, layerName, appTag, created
+
+    Set ldrObj = TryAddCalloutLeader(space, p0, p1, p2, co.isDot, ldrLayer, _
+                                     dimStyleName, hasDimStyle, _
+                                     IIf(co.isDot, dotSize, tickSize), appTag, created)
+    If ldrObj Is Nothing Then
+        If co.isDot Then
+            p0Trim = CSA_AdvancePt(p0, p1, dotSize * CSA_LEADER_SCALE * 0.5)
+            Set circObj = space.AddCircle(CSA_Point3D(co.targetX, co.targetY, 0#), _
+                                          dotSize * CSA_LEADER_SCALE * 0.5)
+            TrackEntity circObj, ldrLayer, appTag, created
+        Else
+            p0Trim = p0
+            halfTick = tickSize * CSA_LEADER_SCALE * ARCH_HALF_FACTOR
+            tickCoords(0) = co.targetX - halfTick: tickCoords(1) = co.targetY + halfTick
+            tickCoords(2) = co.targetX + halfTick: tickCoords(3) = co.targetY - halfTick
+            Set tickObj = space.AddLightWeightPolyline(tickCoords)
+            tickObj.Closed = False
+            tickObj.ConstantWidth = (tickSize * CSA_LEADER_SCALE) / 8#
+            TrackEntity tickObj, ldrLayer, appTag, created
+        End If
+
+        routeCoords(0) = p0Trim.X: routeCoords(1) = p0Trim.Y
+        routeCoords(2) = p1.X: routeCoords(3) = p1.Y
+        routeCoords(4) = p2.X: routeCoords(5) = p2.Y
+        Set plObj = space.AddLightWeightPolyline(routeCoords)
+        plObj.Closed = False
+        TrackEntity plObj, ldrLayer, appTag, created
     End If
 
-    routeCoords(0) = p0Trim.X: routeCoords(1) = p0Trim.Y
-    routeCoords(2) = p1.X: routeCoords(3) = p1.Y
-    routeCoords(4) = p2.X: routeCoords(5) = p2.Y
-    Set plObj = space.AddLightWeightPolyline(routeCoords)
-    plObj.Closed = False
-    TrackEntity plObj, layerName, appTag, created
-
-    AddObs obs, obsCount, obsCap, False, p0Trim.X, p0Trim.Y, p1.X, p1.Y
+    AddObs obs, obsCount, obsCap, False, p0.X, p0.Y, p1.X, p1.Y
     AddObs obs, obsCount, obsCap, False, p1.X, p1.Y, p2.X, p2.Y
 End Sub
+
+Private Function TryAddCalloutLeader(ByVal space As Object, _
+                                     ByRef p0 As CSAPt2D, ByRef p1 As CSAPt2D, ByRef p2 As CSAPt2D, _
+                                     ByVal isDot As Boolean, ByVal leaderLayer As String, _
+                                     ByVal dimStyleName As String, ByVal hasDimStyle As Boolean, _
+                                     ByVal arrowSize As Double, ByVal appTag As String, _
+                                     ByVal created As Collection) As Object
+    ' Native AutoCAD Leader (Associative=No, Type=Line with arrow, Dim scale overall=0.25):
+    ' - Dot rebar: Origin indicator (acArrowOrigin = 7, Arrow size = 150)
+    ' - Longitudinal / stirrup rebar: Architectural tick (acArrowArchTick = 4, Arrow size = 100)
+    Dim pts(0 To 8) As Double, annotObj As Object, ldr As Object
+    On Error GoTo FailedLeader
+    pts(0) = p0.X: pts(1) = p0.Y: pts(2) = 0#
+    pts(3) = p1.X: pts(4) = p1.Y: pts(5) = 0#
+    pts(6) = p2.X: pts(7) = p2.Y: pts(8) = 0#
+    Set annotObj = Nothing
+    Set ldr = space.AddLeader(pts, annotObj, AC_LINE_WITH_ARROW)
+    If ldr Is Nothing Then Exit Function
+    On Error Resume Next
+    If hasDimStyle Then ldr.StyleName = dimStyleName
+    ldr.Type = AC_LINE_WITH_ARROW
+    ldr.ArrowheadType = IIf(isDot, AC_ARROW_ORIGIN, AC_ARROW_ARCH_TICK)
+    ldr.ArrowheadSize = arrowSize
+    ldr.ScaleFactor = CSA_LEADER_SCALE
+    ldr.TextGap = 100#
+    ldr.DimensionLineColor = AC_COLOR_BYLAYER
+    ldr.DimensionLineWeight = AC_LWT_BYBLOCK
+    Err.Clear
+    On Error GoTo FailedLeader
+    TrackEntity ldr, leaderLayer, appTag, created
+    On Error Resume Next
+    ldr.Update
+    Err.Clear
+    Set TryAddCalloutLeader = ldr
+    Exit Function
+FailedLeader:
+    On Error Resume Next
+    If Not ldr Is Nothing Then ldr.Delete
+    Set TryAddCalloutLeader = Nothing
+    Err.Clear
+End Function
 
 Private Function FormatNoteArial(ByVal noteObj As Object, ByVal valueText As String, _
                                  ByVal arialStyle As String) As Object
@@ -964,7 +1034,7 @@ Private Function TryInsertSectionBlock(ByVal space As Object, ByVal blockName As
     If actualScale > 0# And Abs(actualScale - blkScale) > 0.000000001 Then
         obj.ScaleEntity insPt, blkScale / actualScale
     End If
-    If obj.HasAttributes Then
+    If obj.HasAttributes And IsArray(tags) And IsArray(texts) Then
         attrs = obj.GetAttributes
         For Each att In attrs
             key = CStr(att.TagString)
