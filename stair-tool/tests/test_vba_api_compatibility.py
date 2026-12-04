@@ -246,6 +246,10 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'CalcNeckBox', 'BuildRoundedBox', 'QUARTER_BULGE',
                     'BuildStations', 'FindCalloutTargets', 'overall_width'):
             self.assertIn(sym, geom)
+        self.assertIn('If nh >= 200# Then', geom)
+        self.assertIn('xBot = xTop + 15#', geom)
+        self.assertIn('yHoriz = yUpBot + 20#', geom)
+        self.assertIn('outerW >= (2# * cover + 15#)', geom)
         self.assertNotRegex(geom, r'\bIIf\s*\([^)]*(?:CSA_Pt\s*\(|body\.[AB]\b)')
 
         # 4. Section ActiveX draw v5.6 parity (rollback, bulges, solid dots, Arial DK-KC, 144 collision)
