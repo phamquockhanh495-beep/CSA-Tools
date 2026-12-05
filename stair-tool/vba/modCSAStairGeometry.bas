@@ -4,38 +4,38 @@ Option Explicit
 Public Function CSA_ValidateInput(ByRef v As CSAStairInput, ByRef message As String) As Boolean
     Dim totalRisers As Long
     message = ""
-    If Len(Trim$(v.StairName)) = 0 Then message = "Stair name is required.": Exit Function
-    If v.FloorHeight <= 0# Then message = "Floor height must be positive (Top > Bottom elevation).": Exit Function
-    If v.Width <= 0# Then message = "Flight width must be positive.": Exit Function
-    If v.Riser <= 0# Then message = "Riser must be positive.": Exit Function
-    If v.Tread <= 0# Then message = "Tread must be positive.": Exit Function
-    If v.Landing < 0# Then message = "Landing length cannot be negative.": Exit Function
-    If v.UpperLanding < 0# Then message = "Upper landing length cannot be negative.": Exit Function
-    If v.WellGap < 0# Then message = "Well gap cannot be negative.": Exit Function
-    If v.SupportWidth < 0# Then message = "Support width cannot be negative.": Exit Function
-    If v.Slab <= 0# Then message = "Slab thickness must be positive.": Exit Function
+    If Len(Trim$(v.StairName)) = 0 Then message = CSA_Tr("ERR_NAME_REQ"): Exit Function
+    If v.FloorHeight <= 0# Then message = CSA_Tr("ERR_FLOOR_H"): Exit Function
+    If v.Width <= 0# Then message = CSA_Tr("ERR_FLIGHT_W"): Exit Function
+    If v.Riser <= 0# Then message = CSA_Tr("ERR_RISER"): Exit Function
+    If v.Tread <= 0# Then message = CSA_Tr("ERR_TREAD"): Exit Function
+    If v.Landing < 0# Then message = CSA_Tr("ERR_LANDING_NEG"): Exit Function
+    If v.UpperLanding < 0# Then message = CSA_Tr("ERR_UPLAND_NEG"): Exit Function
+    If v.WellGap < 0# Then message = CSA_Tr("ERR_WELLGAP_NEG"): Exit Function
+    If v.SupportWidth < 0# Then message = CSA_Tr("ERR_SUPPORT_NEG"): Exit Function
+    If v.Slab <= 0# Then message = CSA_Tr("ERR_SLAB_POS"): Exit Function
 
     Select Case v.StairType
         Case CSA_TYPE_SINGLE_FLIGHT
-            If v.Flight1Risers < 1 Then message = "Single flight needs at least one riser.": Exit Function
+            If v.Flight1Risers < 1 Then message = CSA_Tr("ERR_SINGLE_RISER"): Exit Function
             totalRisers = v.Flight1Risers
         Case CSA_TYPE_THREE_FLIGHT
-            If v.Landing <= 0# Then message = "Landing length must be positive for three-flight stair.": Exit Function
+            If v.Landing <= 0# Then message = CSA_Tr("ERR_THREE_LAND"): Exit Function
             If v.Flight1Risers < 1 Or v.Flight2Risers < 1 Or v.Flight3Risers < 1 Then
-                message = "All three flights need at least one riser.": Exit Function
+                message = CSA_Tr("ERR_THREE_RISERS"): Exit Function
             End If
             totalRisers = v.Flight1Risers + v.Flight2Risers + v.Flight3Risers
         Case Else
-            If v.Landing <= 0# Then message = "Landing length must be positive.": Exit Function
+            If v.Landing <= 0# Then message = CSA_Tr("ERR_TWO_LAND"): Exit Function
             If v.Flight1Risers < 1 Or v.Flight2Risers < 1 Then
-                message = "Both flights need at least one riser.": Exit Function
+                message = CSA_Tr("ERR_TWO_RISERS"): Exit Function
             End If
             totalRisers = v.Flight1Risers + v.Flight2Risers
     End Select
 
     If Abs(totalRisers * v.Riser - v.FloorHeight) > 0.5 Then
-        message = "Total risers (" & CStr(totalRisers) & " x " & Format$(v.Riser, "0.##") & _
-                  ") does not match floor height (" & Format$(v.FloorHeight, "0.##") & " mm)."
+        message = CSA_Tr("ERR_RISER_SUM_1") & CStr(totalRisers) & " x " & Format$(v.Riser, "0.##") & _
+                  CSA_Tr("ERR_RISER_SUM_2") & Format$(v.FloorHeight, "0.##") & " mm)."
         Exit Function
     End If
     CSA_ValidateInput = True

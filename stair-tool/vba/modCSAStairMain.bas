@@ -14,6 +14,7 @@ Public Sub CSA_StairTools()
     Load frmCSAStair
     Do
         gCSAPendingAction = ""
+        If Not gCSAActiveController Is Nothing Then gCSAActiveController.PrepareForShow
         frmCSAStair.Show
         actionName = gCSAPendingAction
         If Len(actionName) = 0 Then Exit Do

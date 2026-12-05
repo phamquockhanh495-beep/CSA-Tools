@@ -186,7 +186,7 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
     issue = ""
     riseMm = v.FloorHeight
     If riseMm <= 0# Then riseMm = (v.TopElevation - v.BottomElevation) * 1000#
-    If riseMm <= 0# Then issue = "Floor height must be positive (Top > Bottom elevation).": Exit Function
+    If riseMm <= 0# Then issue = CSA_Tr("ERR_FLOOR_H"): Exit Function
 
     l1 = v.LowerLandingLen: l2 = v.FlightRunLen: l3 = v.UpperLandingLen
     d31 = v.LowerSlab: d33 = v.LowBeamDownstand
@@ -202,27 +202,27 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
     End If
 
     If l1 <= 0# Or l2 <= 0# Or l3 <= 0# Then
-        issue = "Lower landing (L1), flight run (L2) and upper landing (L3) must be positive."
+        issue = CSA_Tr("ERR_SPANS_POS")
         Exit Function
     End If
     If v.LowerSteps < 0 Or v.FlightSteps <= 0 Then
-        issue = "Step counts must satisfy Lower Steps >= 0 and Flight Steps > 0."
+        issue = CSA_Tr("ERR_STEP_COUNTS")
         Exit Function
     End If
     If d31 <= 0# Or bu21 <= 0# Or ao27 <= 0# Then
-        issue = "Lower slab, upper slab and inclined slab thicknesses must be positive."
+        issue = CSA_Tr("ERR_SLABS_POS")
         Exit Function
     End If
     If d33 < 0# Or bu22 < 0# Or g36 < 0# Or j36 < 0# Or r36 < 0# Or bq25 < 0# Or bf25 < 0# Then
-        issue = "Beam widths, clear span and downstands cannot be negative."
+        issue = CSA_Tr("ERR_BEAMS_NEG")
         Exit Function
     End If
     If g36 > l1 Then
-        issue = "Lower outer beam width cannot exceed lower landing length L1."
+        issue = CSA_Tr("ERR_LOW_OUTER_L1")
         Exit Function
     End If
     If (bq25 + effBf25) > l3 Then
-        issue = "Upper beam widths (inner + outer) cannot exceed upper landing length L3."
+        issue = CSA_Tr("ERR_UP_BEAMS_L3")
         Exit Function
     End If
 
@@ -239,7 +239,7 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
     raw(5) = CSA_Pt(l1 + l2 + l3, riseMm)
 
     If raw(3).Y - raw(2).Y <= 0.001 Then
-        issue = "Inclined flight rise must be positive (reduce lower neck steps or increase rise)."
+        issue = CSA_Tr("ERR_FLIGHT_RISE")
         Exit Function
     End If
 
@@ -265,7 +265,7 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
     alpha = Atn((raw(3).Y - raw(2).Y) / (raw(3).X - raw(2).X))
     sinA = Sin(alpha)
     If Abs(sinA) <= 0.000001 Then
-        issue = "Flight inclination is too flat to offset inclined slab thickness."
+        issue = CSA_Tr("ERR_FLIGHT_FLAT")
         Exit Function
     End If
     dxOff = ao27 / sinA
@@ -274,14 +274,14 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
 
     ' Upper soffit intersection (CG3, CG4 -> raw(13))
     If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, raw(8).X, raw(8).Y, raw(8).X - 1000#, raw(8).Y, ce20Pt) Then
-        issue = "Cannot solve upper soffit intersection."
+        issue = CSA_Tr("ERR_SOLVE_SOFFIT")
         Exit Function
     End If
     If effBf25 = 0# Then
         ce23Pt = ce20Pt
     Else
         If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, raw(11).X, raw(11).Y, raw(11).X, raw(11).Y + 1000#, ce23Pt) Then
-            issue = "Cannot solve upper beam soffit intersection."
+            issue = CSA_Tr("ERR_SOLVE_SOFFIT")
             Exit Function
         End If
     End If
@@ -295,11 +295,11 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
 
     ' Lower soffit intersection (CG1, CG2 -> raw(14))
     If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, raw(16).X, raw(16).Y, raw(16).X, raw(16).Y + 1000#, ce9Pt) Then
-        issue = "Cannot solve lower soffit intersection."
+        issue = CSA_Tr("ERR_SOLVE_SOFFIT")
         Exit Function
     End If
     If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, raw(20).X, raw(20).Y, raw(20).X + 1000#, raw(20).Y, ce12Pt) Then
-        issue = "Cannot solve lower slab soffit intersection."
+        issue = CSA_Tr("ERR_SOLVE_SOFFIT")
         Exit Function
     End If
     If u30 = 0# Then
@@ -307,7 +307,7 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
     Else
         p15x = IIf(l1 + ao27 > raw(16).X, l1 + ao27, raw(16).X)
         If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, p15x, raw(16).Y, p15x, raw(16).Y + 1000#, ce15Pt) Then
-            issue = "Cannot solve lower neck soffit intersection."
+            issue = CSA_Tr("ERR_SOLVE_SOFFIT")
             Exit Function
         End If
     End If
@@ -378,7 +378,31 @@ Public Function CSA_SupportLabel(ByRef v As CSAStairInput) As String
     Dim raw(0 To 23) As CSAPt2D, lowB As CSABeamBox, upB As CSABeamBox, dummy As String
     Dim lowLbl As String, upLbl As String
     If Not CSA_ComputeSection24Points(v, 0#, 0#, raw, dummy) Then
-        CSA_SupportLabel = "Joints: Check geometry inputs"
+        CSA_SupportLabel = CSA_Tr("SUP_CHECK_GEOM")
+        Exit Function
+    End If
+    lowB = SupportBeam(raw, False)
+    upB = SupportBeam(raw, True)
+    If lowB.exists Then
+        lowLbl = IIf(ResolveLowerJointMode(v) = "BeamDrop", CSA_Tr("SUP_BEAM_DROP"), CSA_Tr("SUP_BEAM_CROSSED"))
+    Else
+        lowLbl = CSA_Tr("SUP_PLATE_CROSSED")
+    End If
+    If upB.exists Then
+        upLbl = CSA_Tr("SUP_BEAM")
+    ElseIf HasSteppedUpperNeck(raw) Then
+        upLbl = CSA_Tr("SUP_STEPPED")
+    Else
+        upLbl = CSA_Tr("SUP_FLUSH")
+    End If
+    CSA_SupportLabel = CSA_Tr("SUP_LOW_PREFIX") & lowLbl & CSA_Tr("SUP_UP_PREFIX") & upLbl
+End Function
+
+Private Function SupportLabelAscii(ByRef v As CSAStairInput) As String
+    Dim raw(0 To 23) As CSAPt2D, lowB As CSABeamBox, upB As CSABeamBox, dummy As String
+    Dim lowLbl As String, upLbl As String
+    If Not CSA_ComputeSection24Points(v, 0#, 0#, raw, dummy) Then
+        SupportLabelAscii = "JOINTS: CHECK GEOMETRY"
         Exit Function
     End If
     lowB = SupportBeam(raw, False)
@@ -395,7 +419,16 @@ Public Function CSA_SupportLabel(ByRef v As CSAStairInput) As String
     Else
         upLbl = "Flush joint"
     End If
-    CSA_SupportLabel = "Lower: " & lowLbl & " | Upper: " & upLbl
+    SupportLabelAscii = "Lower: " & lowLbl & " | Upper: " & upLbl
+End Function
+
+Private Function RegionDisplayName(ByVal regKey As String) As String
+    Select Case UCase$(Trim$(regKey))
+        Case "FLIGHT": RegionDisplayName = CSA_Tr("REG_FLIGHT")
+        Case "LOWER": RegionDisplayName = CSA_Tr("REG_LOWER")
+        Case "UPPER": RegionDisplayName = CSA_Tr("REG_UPPER")
+        Case Else: RegionDisplayName = regKey
+    End Select
 End Function
 
 Public Function CSA_ValidateConcreteDetails(ByRef v As CSAStairInput, ByRef issue As String) As Boolean
@@ -415,7 +448,7 @@ Public Function CSA_ValidateConcreteDetails(ByRef v As CSAStairInput, ByRef issu
     p = CSA_Mid2D(raw(2), raw(3))
     If Not CSA_ProjectPt(p, raw(13), raw(14), q) Or v.InclinedSlab <= 0# Or _
        Not CSA_IsParallel(raw(2), raw(3), raw(13), raw(14)) Then
-        issue = "Inclined slab thickness/underside geometry is invalid."
+        issue = CSA_Tr("ERR_INC_GEOM")
         Exit Function
     End If
     actual(0) = raw(1).X - raw(0).X
@@ -428,7 +461,7 @@ Public Function CSA_ValidateConcreteDetails(ByRef v As CSAStairInput, ByRef issu
     actual(7) = CSA_Dist2D(p, q)
     For i = 0 To 7
         If Abs(actual(i) - expected(i)) > 0.5 Then
-            issue = "Concrete dimensions are geometrically inconsistent. Check spans, slabs and beams."
+            issue = CSA_Tr("ERR_CONC_INCONSIST")
             Exit Function
         End If
     Next i
@@ -439,7 +472,7 @@ Public Function CSA_ValidateStepOptions(ByRef v As CSAStairInput, ByRef issue As
     ' Exact 1:1 port of csad:steps-error.
     issue = ""
     If v.LowerSteps < 0 Or v.FlightSteps <= 0 Or v.FloorHeight <= 0# Then
-        issue = "Step counts must be integers (Lower Steps >= 0, Flight Steps > 0) with positive rise."
+        issue = CSA_Tr("ERR_STEP_OPTS")
         Exit Function
     End If
     CSA_ValidateStepOptions = True
@@ -464,22 +497,22 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
     If Not CSA_ValidateConcreteDetails(v, issue) Then Exit Function
     If Not CSA_ComputeSection24Points(v, 0#, 0#, raw, issue) Then Exit Function
     If raw(3).Y - raw(2).Y <= 0.000001 Then
-        issue = "Crossed joints require a positive inclined rise between lower and upper joints."
+        issue = CSA_Tr("ERR_CROSSED_RISE")
         Exit Function
     End If
 
     cover = v.CoverMm: ancMult = v.AnchorFactor: layers = v.RebarLayers
     If cover <= 0# Or v.FlightWidthMm <= 0# Or v.LandingWidthMm <= 0# Or _
        v.StartBarMark <= 0 Or v.MemberCount <= 0 Then
-        issue = "Cover, widths, start mark and member count must be positive."
+        issue = CSA_Tr("ERR_REBAR_POS")
         Exit Function
     End If
     If ancMult <= 0# Then
-        issue = "Anchor multiplier must be positive (for example 30 for 30d)."
+        issue = CSA_Tr("ERR_ANCHOR_POS")
         Exit Function
     End If
     If layers <> 1 And layers <> 2 Then
-        issue = "Rebar layers must be 1 or 2."
+        issue = CSA_Tr("ERR_LAYERS_12")
         Exit Function
     End If
     If Not CSA_ParseBar(v.LowerLandingBar, lLowD, lLowSp, tmpClean) Or _
@@ -487,7 +520,7 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
        Not CSA_ParseBar(v.FlightBotBar, fBotD, fBotSp, tmpClean) Or _
        Not CSA_ParseBar(v.FlightTopBar, fTopD, fTopSp, tmpClean) Or _
        Not CSA_ParseBar(v.DistBar, distD, distSp, tmpClean) Then
-        issue = "Use diameter/spacing format such as 12a150 for all rebar inputs."
+        issue = CSA_Tr("ERR_BAR_FORMAT")
         Exit Function
     End If
 
@@ -509,7 +542,7 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
         axTop = FlightAxis(raw, cover, True)
         SegToPath axBot, pBot: SegToPath axTop, pTop
         If CSA_PathDistance(pBot, pTop) < (fBotD + fTopD) * 0.5 Then
-            issue = "Top and bottom flight body axes overlap. Check cover, diameters and support dimensions."
+            issue = CSA_Tr("ERR_FLIGHT_OVERLAP")
             Exit Function
         End If
     End If
@@ -524,11 +557,13 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
                 isTop = (layerIdx = 1)
                 okPath = BuildLandingPath(raw, poly, v, cover, barD, ancLen, isUpper, isTop, lPath)
                 If Not okPath Or CSA_PathClearance(lPath, poly) < (cover - 0.01) Then
-                    issue = IIf(isUpper, "Upper", "Lower") & " Landing " & _
-                            IIf(isTop, "top", "bottom") & ": anchor = " & _
+                    issue = IIf(isUpper, CSA_Tr("ERR_SIDE_UP"), CSA_Tr("ERR_SIDE_LOW")) & _
+                            CSA_Tr("ERR_LAND_WORD") & _
+                            IIf(isTop, CSA_Tr("ERR_LAYER_TOP"), CSA_Tr("ERR_LAYER_BOT")) & _
+                            CSA_Tr("ERR_ANCHOR_WORD") & _
                             Replace(Format$(ancLen, "0.0"), ",", ".") & _
-                            " mm" & IIf(v.DrawEndHooks, " plus 2d hook", "") & _
-                            " does not fit concrete/cover. Length was not shortened."
+                            " mm" & IIf(v.DrawEndHooks, CSA_Tr("ERR_HOOK_PLUS"), "") & _
+                            CSA_Tr("ERR_FIT_LAND_TAIL")
                     Exit Function
                 End If
             Next layerIdx
@@ -537,7 +572,7 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
                 axTop = LandingLine(raw, cover, isUpper, True)
                 SegToPath axBot, pBot: SegToPath axTop, pTop
                 If CSA_PathDistance(pBot, pTop) < barD Then
-                    issue = "Landing reinforcement layers overlap; check cover and diameter."
+                    issue = CSA_Tr("ERR_LAND_OVERLAP")
                     Exit Function
                 End If
             End If
@@ -564,7 +599,7 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
                 SegToPath dLine, pLine
                 If span <= 0.001 Or (span / distSp) > 2000# Or _
                    CSA_PathClearance(pLine, poly) < (dotRad - 0.01) Then
-                    issue = "Transverse bars do not fit cover (15 mm offset), or exceed 2000 dots per region/layer. Check Dist. Rebar and slab geometry."
+                    issue = CSA_Tr("ERR_TRANS_FIT")
                     Exit Function
                 End If
             Next layerIdx
@@ -573,7 +608,7 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
                 dLineOther = RegionDistLine(raw, cover, distD, CStr(regNames(rIdx)), True)
                 SegToPath dLine, pLine: SegToPath dLineOther, pLineOther
                 If CSA_PathDistance(pLine, pLineOther) < dispD Then
-                    issue = "Top/bottom transverse bars overlap; check cover, diameters and slab thickness."
+                    issue = CSA_Tr("ERR_TRANS_OVERLAP")
                     Exit Function
                 End If
             End If
@@ -597,8 +632,7 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
             For layerIdx = 0 To layers - 1
                 isTop = (layerIdx = 1)
                 If Not FindCalloutTargets(raw, poly, v, CStr(regNames(rIdx)), isTop, tBar, tDot) Then
-                    issue = "Cannot place leader targets 50 mm apart on the bar and a real dot in " & _
-                            CStr(regNames(rIdx)) & ". Check the region length and spacing."
+                    issue = CSA_Tr("ERR_LEADER_1") & RegionDisplayName(CStr(regNames(rIdx))) & CSA_Tr("ERR_LEADER_2")
                     Exit Function
                 End If
             Next layerIdx
@@ -612,25 +646,25 @@ Public Function CSA_ValidateSectionPreflight(ByRef v As CSAStairInput, ByRef iss
     Dim raw(0 To 23) As CSAPt2D
     issue = ""
     If Len(Trim$(v.StairName)) = 0 Then
-        issue = "Stair name is required."
+        issue = CSA_Tr("ERR_NAME_REQ")
         Exit Function
     End If
     If v.TitleHeightMm <= 0# Or v.DimSpacingMm <= 0# Then
-        issue = "Title height and dimension spacing must be positive numbers."
+        issue = CSA_Tr("ERR_TITLE_GAP")
         Exit Function
     End If
     If v.PreviewRebar Then
         If v.DotBlankSizeMm <= 0# Or v.TickSizeMm <= 0# Then
-            issue = "Dot blank and Tick sizes must be positive model-space millimetres."
+            issue = CSA_Tr("ERR_ORIGIN_TICK")
             Exit Function
         End If
         If UCase$(Trim$(v.BarSymbol)) <> "%%C" And UCase$(Trim$(v.BarSymbol)) <> "T" Then
-            issue = "Select a rebar symbol: %%C or T."
+            issue = CSA_Tr("ERR_BAR_SYM")
             Exit Function
         End If
     End If
     If v.TopElevation <= v.BottomElevation Then
-        issue = "Enter valid elevations with top above bottom."
+        issue = CSA_Tr("ERR_ELEV_ORDER")
         Exit Function
     End If
     If Not CSA_ComputeSection24Points(v, 0#, 0#, raw, issue) Then Exit Function
@@ -836,7 +870,7 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
         ' 5e. Rebar draft footer notes
         draftText = "REBAR DRAFT / COVER=" & CSA_TrimZero(cover) & _
                     " / ANCHORS=" & Replace(Format$(ancMult, "0.0"), ",", ".") & _
-                    "d / JOINTS: " & UCase$(CSA_SupportLabel(v)) & _
+                    "d / JOINTS: " & UCase$(SupportLabelAscii(v)) & _
                     " / HOOK=" & IIf(v.DrawEndHooks, "30 deg, 2d", "STRAIGHT")
         AddSecText m, minX, minY - 5# * gap, 62.5, draftText, CSA_LAYER_NOTE, False
         AddSecText m, minX, minY - 5# * gap - 125#, 62.5, _
@@ -1253,17 +1287,16 @@ Private Function FlightFitError(ByRef raw() As CSAPt2D, ByRef poly As CSAPath2D,
         If Not ok Or CSA_PathClearance(chkPath, poly) < (cover - 0.01) Then
             beam = SupportBeam(raw, isUpper)
             If beam.exists Then
-                kindLabel = " beam"
+                kindLabel = CSA_Tr("ERR_KIND_BEAM")
             ElseIf isUpper And HasSteppedUpperNeck(raw) Then
-                kindLabel = " stepped neck"
+                kindLabel = CSA_Tr("ERR_KIND_STEPPED")
             Else
-                kindLabel = " plate joint"
+                kindLabel = CSA_Tr("ERR_KIND_PLATE")
             End If
-            FlightFitError = IIf(isUpper, "Upper", "Lower") & kindLabel & _
-                " / flight " & IIf(isTop, "top", "bottom") & ": anchor " & _
-                Replace(Format$(embedMm, "0.0"), ",", ".") & " mm" & _
-                IIf(v.DrawEndHooks, ", plus 2d hook,", "") & _
-                " does not fit cover. Check support geometry and anchor factor; length was not shortened."
+            FlightFitError = IIf(isUpper, CSA_Tr("ERR_SIDE_UP"), CSA_Tr("ERR_SIDE_LOW")) & kindLabel & _
+                CSA_Tr("ERR_FLIGHT_WORD") & IIf(isTop, CSA_Tr("ERR_LAYER_TOP"), CSA_Tr("ERR_LAYER_BOT")) & _
+                CSA_Tr("ERR_ANCHOR_WORD") & Replace(Format$(embedMm, "0.0"), ",", ".") & " mm" & _
+                IIf(v.DrawEndHooks, CSA_Tr("ERR_HOOK_PLUS"), "") & CSA_Tr("ERR_FIT_FLIGHT_TAIL")
             Exit Function
         End If
     Next sideIdx
@@ -1475,8 +1508,8 @@ Private Function NeckError(ByRef raw() As CSAPt2D, ByRef poly As CSAPath2D, _
             BuildBoxPath b, bp
             If (b.rightX - b.leftX) < 24# Or (b.topY - b.bottomY) < 24# Or _
                CSA_PathClearance(bp, poly) < (cover + 4# - 0.01) Then
-                NeckError = IIf(isUpper, "Upper", "Lower") & _
-                    " neck: d8 tie / four d8 corners do not fit actual neck width, height and cover."
+                NeckError = IIf(isUpper, CSA_Tr("ERR_SIDE_UP"), CSA_Tr("ERR_SIDE_LOW")) & _
+                            CSA_Tr("ERR_NECK_TAIL")
                 Exit Function
             End If
         End If

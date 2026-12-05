@@ -29,7 +29,7 @@ Public Sub CSA_EnsureLayer(ByVal layerName As String, ByVal colorIndex As Intege
     On Error GoTo 0
     If lyr Is Nothing Then
         If layerName <> CSA_LAYER_PREVIEW And Not allowCreate Then
-            Err.Raise vbObjectError + 410, "CSA Stair", "Missing CSA layer: " & layerName
+            Err.Raise vbObjectError + 410, "CSA Stair", CSA_Tr("ERR_LAYER_MISSING") & layerName
         End If
         Set lyr = ThisDrawing.Layers.Add(layerName)
         If colorIndex > 0 Then
@@ -40,7 +40,7 @@ Public Sub CSA_EnsureLayer(ByVal layerName As String, ByVal colorIndex As Intege
         If layerName = CSA_LAYER_PREVIEW Then lyr.Plottable = False
     End If
     If lyr.Lock Or lyr.Freeze Or Not lyr.LayerOn Then
-        Err.Raise vbObjectError + 411, "CSA Stair", "Layer off, frozen or locked: " & layerName
+        Err.Raise vbObjectError + 411, "CSA Stair", CSA_Tr("ERR_LAYER_LOCKED") & layerName
     End If
 End Sub
 
@@ -121,8 +121,7 @@ Public Sub CSA_ClearPreview(Optional ByVal onlyHandles As Object = Nothing)
     For Each item In toDelete
         Set lyr = ThisDrawing.Layers.Item(CStr(item.Layer))
         If lyr.Lock Or lyr.Freeze Or Not lyr.LayerOn Then
-            Err.Raise vbObjectError + 412, "CSA Stair", _
-                      "A previous preview is on an off/frozen/locked layer. Preview was retained."
+            Err.Raise vbObjectError + 412, "CSA Stair", CSA_Tr("ERR_PREV_LOCKED")
         End If
     Next item
 
@@ -135,5 +134,5 @@ End Sub
 Public Sub CSA_CleanPreviewCommand()
     If Not CSA_HostReady() Then Exit Sub
     CSA_ClearPreview
-    MsgBox "CSA preview cleared.", vbInformation, "CSA Stair Drawing"
+    MsgBox CSA_Tr("MSG_CLEAR_OK"), vbInformation, CSA_Tr("DLG_TITLE")
 End Sub

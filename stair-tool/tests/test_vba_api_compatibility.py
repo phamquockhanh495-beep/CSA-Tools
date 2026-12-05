@@ -343,6 +343,53 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                          'ZoomBadgeText'):
             self.assertIn(expected, fp)
 
+    def test_bilingual_validation_errors_and_autocad_window_centering(self):
+        # 1. Expanded bilingual dictionary (EN & VI keys 1:1 paired, full non-abbreviated labels + error hints)
+        lang_src = (VBA / 'modCSAStairLang.bas').read_text()
+        en_block = lang_src.split('Private Function TranslateEn', 1)[1].split('End Function', 1)[0]
+        vi_block = lang_src.split('Private Function TranslateVi', 1)[1].split('End Function', 1)[0]
+        en_keys = set(re.findall(r'Case "([A-Z0-9_]+)":', en_block))
+        vi_keys = set(re.findall(r'Case "([A-Z0-9_]+)":', vi_block))
+        self.assertEqual(en_keys, vi_keys)
+        self.assertGreaterEqual(len(en_keys), 150)
+
+        # 2. All validation/error modules route diagnostics through CSA_Tr(...)
+        geom_plan = (VBA / 'modCSAStairGeometry.bas').read_text()
+        self.assertIn('CSA_Tr("ERR_NAME_REQ")', geom_plan)
+        self.assertIn('CSA_Tr("ERR_RISER_SUM_1")', geom_plan)
+
+        geom_sec = (VBA / 'modCSAStairSectionGeom.bas').read_text()
+        for key in ('CSA_Tr("ERR_SPANS_POS")', 'CSA_Tr("ERR_BAR_FORMAT")',
+                    'CSA_Tr("ERR_FIT_FLIGHT_TAIL")', 'CSA_Tr("ERR_FIT_LAND_TAIL")',
+                    'CSA_Tr("ERR_NECK_TAIL")', 'CSA_Tr("ERR_LEADER_1")',
+                    'CSA_Tr("SUP_BEAM_DROP")', 'SupportLabelAscii(v)'):
+            self.assertIn(key, geom_sec)
+
+        layers = (VBA / 'modCSAStairLayers.bas').read_text()
+        for key in ('CSA_Tr("ERR_LAYER_MISSING")', 'CSA_Tr("ERR_LAYER_LOCKED")',
+                    'CSA_Tr("ERR_PREV_LOCKED")', 'CSA_Tr("DLG_TITLE")'):
+            self.assertIn(key, layers)
+
+        draw_sec = (VBA / 'modCSAStairSectionDraw.bas').read_text()
+        self.assertIn('CSA_Tr("MSG_SEC_STOPPED")', draw_sec)
+
+        # 3. Win32 AutoCAD window centering helpers and controller hooks (no edits to frmCSAStair.code.bas)
+        winapi = (VBA / 'modCSAStairWinApi.bas').read_text()
+        for sym in ('GetWindowRect', 'GetForegroundWindow', 'MonitorFromWindow', 'GetMonitorInfoW',
+                    'CSA_SystemDpiY', 'CSA_PixelsToFormPointsY', 'CSA_GetWindowRectPoints'):
+            self.assertIn(sym, winapi)
+
+        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
+        for sym in ('Private mNeedsCenter As Boolean', 'Public Sub PrepareForShow()',
+                    'Public Sub CenterOnAutoCAD()', 'CSA_GetWindowRectPoints(',
+                    'mForm.StartUpPosition = 0', 'lblStatus.WordWrap = True',
+                    'CSA_Tr("HINT_REBAR_TAB")', 'CSA_Tr("DLG_TITLE")',
+                    'CSA_Tr("ERR_ACAD_GENERIC")'):
+            self.assertIn(sym, ctrl)
+
+        main = (VBA / 'modCSAStairMain.bas').read_text()
+        self.assertIn('gCSAActiveController.PrepareForShow', main)
+
 
 if __name__ == '__main__':
     unittest.main()

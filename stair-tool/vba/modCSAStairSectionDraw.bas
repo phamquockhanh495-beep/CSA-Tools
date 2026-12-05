@@ -180,8 +180,8 @@ Failed:
     doc.Regen CSA_AC_ACTIVE_VIEWPORT
     On Error GoTo 0
     If errNum = 0 Then errNum = vbObjectError + 450
-    If Len(errText) = 0 Then errText = "Unexpected AutoCAD ActiveX error."
-    Err.Raise errNum, "CSA Section Draw", "Section stopped at [" & stage & "]: " & errText
+    If Len(errText) = 0 Then errText = CSA_Tr("ERR_ACAD_GENERIC") & CStr(errNum) & ")."
+    Err.Raise errNum, "CSA Section Draw", CSA_Tr("MSG_SEC_STOPPED") & stage & "]: " & errText
 End Sub
 
 ' =============================================================================

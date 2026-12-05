@@ -7,7 +7,7 @@ Public Sub CSA_RenderPreview(ByRef v As CSAStairInput)
     Dim oldPrev As Object
     If Not CSA_HostReady() Then Exit Sub
     If Not CSA_ValidateSectionPreflight(v, message) Then
-        MsgBox message, vbExclamation, "CSA Stair Drawing"
+        MsgBox message, vbExclamation, CSA_Tr("DLG_TITLE")
         Exit Sub
     End If
     Set oldPrev = CSA_SnapshotPreviewHandles()
@@ -33,7 +33,7 @@ Public Sub CSA_DrawSectionFinal(ByRef v As CSAStairInput)
     Dim oldPrev As Object
     If Not CSA_HostReady() Then Exit Sub
     If Not CSA_ValidateSectionPreflight(v, message) Then
-        MsgBox message, vbExclamation, "CSA Stair Drawing"
+        MsgBox message, vbExclamation, CSA_Tr("DLG_TITLE")
         Exit Sub
     End If
     Set oldPrev = CSA_SnapshotPreviewHandles()
@@ -50,7 +50,7 @@ Public Sub CSA_DrawPlanFinal(ByRef v As CSAStairInput)
     Dim message As String
     If Not CSA_HostReady() Then Exit Sub
     If Not CSA_ValidateInput(v, message) Then
-        MsgBox message, vbExclamation, "CSA Stair Drawing"
+        MsgBox message, vbExclamation, CSA_Tr("DLG_TITLE")
         Exit Sub
     End If
     CSA_InitRenderState

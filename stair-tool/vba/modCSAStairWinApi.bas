@@ -11,6 +11,13 @@ Private Type CSA_Rect
     Bottom As Long
 End Type
 
+Private Type CSA_MonitorInfo
+    cbSize As Long
+    rcMonitor As CSA_Rect
+    rcWork As CSA_Rect
+    dwFlags As Long
+End Type
+
 Private Type CSA_Guid
     Data1 As Long
     Data2 As Integer
@@ -62,6 +69,10 @@ End Type
 
     Private Declare PtrSafe Function GetDC Lib "user32" (ByVal hwnd As LongPtr) As LongPtr
     Private Declare PtrSafe Function ReleaseDC Lib "user32" (ByVal hwnd As LongPtr, ByVal hdc As LongPtr) As Long
+    Private Declare PtrSafe Function GetWindowRect Lib "user32" (ByVal hwnd As LongPtr, ByRef lpRect As CSA_Rect) As Long
+    Private Declare PtrSafe Function GetForegroundWindow Lib "user32" () As LongPtr
+    Private Declare PtrSafe Function MonitorFromWindow Lib "user32" (ByVal hwnd As LongPtr, ByVal dwFlags As Long) As LongPtr
+    Private Declare PtrSafe Function GetMonitorInfoW Lib "user32" (ByVal hMonitor As LongPtr, ByRef lpmi As CSA_MonitorInfo) As Long
     Private Declare PtrSafe Function GetDeviceCaps Lib "gdi32" (ByVal hdc As LongPtr, ByVal index As Long) As Long
     Private Declare PtrSafe Function CreateCompatibleDC Lib "gdi32" (ByVal hdc As LongPtr) As LongPtr
     Private Declare PtrSafe Function DeleteDC Lib "gdi32" (ByVal hdc As LongPtr) As Long
@@ -133,6 +144,10 @@ End Type
 
     Private Declare Function GetDC Lib "user32" (ByVal hwnd As Long) As Long
     Private Declare Function ReleaseDC Lib "user32" (ByVal hwnd As Long, ByVal hdc As Long) As Long
+    Private Declare Function GetWindowRect Lib "user32" (ByVal hwnd As Long, ByRef lpRect As CSA_Rect) As Long
+    Private Declare Function GetForegroundWindow Lib "user32" () As Long
+    Private Declare Function MonitorFromWindow Lib "user32" (ByVal hwnd As Long, ByVal dwFlags As Long) As Long
+    Private Declare Function GetMonitorInfoW Lib "user32" (ByVal hMonitor As Long, ByRef lpmi As CSA_MonitorInfo) As Long
     Private Declare Function GetDeviceCaps Lib "gdi32" (ByVal hdc As Long, ByVal index As Long) As Long
     Private Declare Function CreateCompatibleDC Lib "gdi32" (ByVal hdc As Long) As Long
     Private Declare Function DeleteDC Lib "gdi32" (ByVal hdc As Long) As Long
@@ -163,6 +178,8 @@ End Type
 #End If
 
 Private Const LOGPIXELSX As Long = 88
+Private Const LOGPIXELSY As Long = 90
+Private Const MONITOR_DEFAULTTONEAREST As Long = 2
 Private Const NULL_BRUSH As Long = 5
 Private Const TRANSPARENT_BK As Long = 1
 Private Const PICTYPE_BITMAP As Long = 1
@@ -216,6 +233,96 @@ Public Function CSA_FormPointsToPixels(ByVal points As Double) As Long
     px = CLng(points * CSA_SystemDpiX() / 72#)
     If px < 1 Then px = 1
     CSA_FormPointsToPixels = px
+End Function
+
+Public Function CSA_SystemDpiY() As Double
+    ' Vertical system DPI baseline matching MSForms vertical point scaling.
+#If VBA7 Then
+    Dim hdc As LongPtr
+#Else
+    Dim hdc As Long
+#End If
+    Dim dpi As Long, errorNumber As Long, errorText As String
+    On Error GoTo Failed
+    hdc = GetDC(0)
+    If hdc = 0 Then Err.Raise vbObjectError + 476, , "Cannot acquire screen DC."
+    dpi = GetDeviceCaps(hdc, LOGPIXELSY)
+    ReleaseDC 0, hdc
+    hdc = 0
+    If dpi <= 0 Then Err.Raise vbObjectError + 477, , "Invalid vertical system DPI."
+    CSA_SystemDpiY = CDbl(dpi)
+    Exit Function
+Failed:
+    errorNumber = Err.Number: errorText = Err.Description
+    If hdc <> 0 Then ReleaseDC 0, hdc
+    Err.Raise errorNumber, "CSA Windows API", errorText
+End Function
+
+Public Function CSA_PixelsToFormPointsY(ByVal pixels As Double) As Double
+    CSA_PixelsToFormPointsY = pixels * 72# / CSA_SystemDpiY()
+End Function
+
+Public Function CSA_GetWindowRectPoints(ByVal hwndVal As Variant, _
+                                        ByRef outLeftPt As Double, ByRef outTopPt As Double, _
+                                        ByRef outWidthPt As Double, ByRef outHeightPt As Double, _
+                                        ByRef outHasWork As Boolean, _
+                                        ByRef outWorkLeftPt As Double, ByRef outWorkTopPt As Double, _
+                                        ByRef outWorkRightPt As Double, ByRef outWorkBottomPt As Double) As Boolean
+    ' Reads the AutoCAD main window rect and its monitor's usable work area in MSForms points.
+    ' Accepts Variant HWND so callers stay free of #If VBA7 conditional blocks.
+#If VBA7 Then
+    Dim targetHwnd As LongPtr, hMon As LongPtr
+#Else
+    Dim targetHwnd As Long, hMon As Long
+#End If
+    Dim rc As CSA_Rect, mi As CSA_MonitorInfo
+    Dim dpiX As Double, dpiY As Double
+
+    outHasWork = False
+    On Error Resume Next
+#If VBA7 Then
+    If Not IsEmpty(hwndVal) And Not IsNull(hwndVal) Then targetHwnd = CLngPtr(hwndVal)
+#Else
+    If Not IsEmpty(hwndVal) And Not IsNull(hwndVal) Then targetHwnd = CLng(hwndVal)
+#End If
+    Err.Clear
+    On Error GoTo 0
+
+    If targetHwnd = 0 Then targetHwnd = GetForegroundWindow()
+    If targetHwnd = 0 Then Exit Function
+    If GetWindowRect(targetHwnd, rc) = 0 Then
+        targetHwnd = GetForegroundWindow()
+        If targetHwnd = 0 Then Exit Function
+        If GetWindowRect(targetHwnd, rc) = 0 Then Exit Function
+    End If
+
+    If (rc.Right - rc.Left) <= 20 Or (rc.Bottom - rc.Top) <= 20 Then Exit Function
+
+    On Error Resume Next
+    dpiX = CSA_SystemDpiX()
+    dpiY = CSA_SystemDpiY()
+    On Error GoTo 0
+    If dpiX <= 0# Then dpiX = 96#
+    If dpiY <= 0# Then dpiY = dpiX
+
+    outLeftPt = CDbl(rc.Left) * 72# / dpiX
+    outTopPt = CDbl(rc.Top) * 72# / dpiY
+    outWidthPt = CDbl(rc.Right - rc.Left) * 72# / dpiX
+    outHeightPt = CDbl(rc.Bottom - rc.Top) * 72# / dpiY
+
+    hMon = MonitorFromWindow(targetHwnd, MONITOR_DEFAULTTONEAREST)
+    If hMon <> 0 Then
+        mi.cbSize = LenB(mi)
+        If GetMonitorInfoW(hMon, mi) <> 0 Then
+            outHasWork = True
+            outWorkLeftPt = CDbl(mi.rcWork.Left) * 72# / dpiX
+            outWorkTopPt = CDbl(mi.rcWork.Top) * 72# / dpiY
+            outWorkRightPt = CDbl(mi.rcWork.Right) * 72# / dpiX
+            outWorkBottomPt = CDbl(mi.rcWork.Bottom) * 72# / dpiY
+        End If
+    End If
+
+    CSA_GetWindowRectPoints = True
 End Function
 
 Public Function CSA_PickExcelFile(Optional ByVal initialDir As String = "", _

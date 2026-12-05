@@ -24,8 +24,11 @@ Public Sub CSA_TestSectionParity()
     Dim i As Long, foundFlightStep As Boolean, foundNeckTie As Long, found4d8 As Boolean
     Dim botPoly As CSASecPoly, topPoly As CSASecPoly, loBotPoly As CSASecPoly, loTopPoly As CSASecPoly
     Dim upBotPoly As CSASecPoly, upTopPoly As CSASecPoly
+    Dim prevLang As String
 
+    prevLang = CSA_CurrentLang()
     On Error GoTo Failed
+    CSA_SetLanguage CSA_LANG_EN
 
     ' 1. TH2: BeamDrop + Neck >= 200 mm (auto R4 stirrup + 4d8 even when DrawNeckStirrups=False) +
     '    15 mm parallel flight legs into lower beam + LoBot bends UP into neck/flight +
@@ -128,6 +131,13 @@ Public Sub CSA_TestSectionParity()
     RequireSec Not CSA_ValidateRebarPreflight(v, issue), "30d BeamDrop on shallow 200mm beam (no neck) must fail preflight."
     RequireSec InStr(1, issue, "not shortened", vbTextCompare) > 0, "Expected no-shortening diagnostic."
 
+    ' 2b. Verify Vietnamese localization for validation errors & support summary
+    CSA_SetLanguage CSA_LANG_VI
+    RequireSec InStr(1, CSA_SupportLabel(v), CSA_Tr("SUP_BEAM_DROP"), vbTextCompare) > 0, "VI support label mismatch."
+    RequireSec Not CSA_ValidateRebarPreflight(v, issue), "VI shallow beam preflight must fail."
+    RequireSec InStr(1, issue, CSA_Tr("ERR_SIDE_LOW"), vbTextCompare) > 0, "Expected VI localized preflight error."
+    CSA_SetLanguage CSA_LANG_EN
+
     ' 3. TH1: Crossed lower beam + Upper support beam + Both outer beams bent down (Images 1 & 2)
     v = CSA_DefaultInput()
     v.LowerSteps = 0: v.LowerSlab = 150#: v.InclinedSlab = 150#: v.UpperSlab = 150#
@@ -207,15 +217,17 @@ Public Sub CSA_TestSectionParity()
     Next i
     RequireSec found4d8, "Missing 4%%C8 neck corner bar callout."
 
+    CSA_SetLanguage prevLang
     MsgBox "100% UI Section & Joint Detailing parity tests PASSED!" & vbCrLf & _
            "- TH1: Upper beam (UpTop diag + FlBot up-right) & outer beams bent down verified" & vbCrLf & _
            "- TH2: Auto R4 neck >= 200mm + 15mm BeamDrop legs + LoBot up-bend verified" & vbCrLf & _
            "- TH3: Upper stepped neck + 100mm outer beam bent down verified" & vbCrLf & _
-           "- Flush upper joint & shallow-beam no-shortening guard verified", _
+           "- Bilingual EN/VI diagnostics, Flush upper joint & shallow-beam guard verified", _
            vbInformation, "CSA Section Parity Test"
     Exit Sub
 
 Failed:
+    CSA_SetLanguage prevLang
     MsgBox "Section parity test FAILED (" & CStr(Err.Number) & "): " & Err.Description, _
            vbExclamation, "CSA Section Parity Test"
 End Sub
