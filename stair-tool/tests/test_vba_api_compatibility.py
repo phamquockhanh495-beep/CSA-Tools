@@ -432,12 +432,24 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     '"L1="', '"L2="', '"L3="', '"H="'):
             self.assertIn(sym, fp)
 
-        # 6. Controller: ASCII title bar, cboStepMode, chkFitAnchorToBeam, deterministic CSA_AutoLowerClearSpan
+        # 6. Controller: ASCII title bar, cboStepMode, txtHatchScale, chkFitAnchorToBeam, deterministic CSA_AutoLowerClearSpan
         ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
         for sym in ('mForm.Caption = "CSA Stair Drawing  |  CSA Tools"',
-                    'cboStepMode', 'chkFitAnchorToBeam', 'CSA_AutoLowerClearSpan', '"lowclear"'):
+                    'cboStepMode', 'txtHatchScale', 'chkFitAnchorToBeam',
+                    'CSA_AutoLowerClearSpan', '"lowclear"'):
             self.assertIn(sym, ctrl)
         self.assertNotIn('mLastL1', ctrl)
+
+        # 7. Latest 6 CAD/UI refinements: exact steps on raw(2)->raw(3), bubble-touch leader,
+        #    grid LinetypeScale = scale/100, editable HatchScale + AR-B88, concentric stirrup fillet,
+        #    right-side lower neck callouts & clear-span lower landing callouts
+        self.assertIn('HatchScale As Double', types_src)
+        for sym in ('ERR_HATCH_SCALE', 'CalcNeckFilletRadius', 'LandingCalloutRight',
+                    'treadN = v.FlightSteps - 1', 'hStep = (raw(3).Y - raw(2).Y) / CDbl(treadN)'):
+            self.assertIn(sym, geom)
+        for sym in ('ComputeBubbleTouchX', 'gridLtScale = CSA_ParseScaleDenom(v.ScaleText) / 100#',
+                    'lnObj.LinetypeScale = gridLtScale', '"AR-B88"'):
+            self.assertIn(sym, draw)
 
 
 if __name__ == '__main__':

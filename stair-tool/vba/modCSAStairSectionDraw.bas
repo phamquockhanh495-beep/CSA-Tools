@@ -38,7 +38,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     Dim hasCaoDo As Boolean, hasBarNote As Boolean
     Dim hasDotBlock As Boolean, hasDimStyle As Boolean
     Dim arialStyle As String, dashedLt As String, appTag As String
-    Dim dimTextH As Double, firstDim As Object, dObj As Object
+    Dim dimTextH As Double, firstDim As Object, dObj As Object, gridLtScale As Double
     Dim obs() As CSASecObstacle, obsCount As Long, obsCap As Long
     Dim undoStarted As Boolean, stage As String
     Dim errNum As Long, errText As String, item As Variant
@@ -56,6 +56,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     appTag = IIf(isPreview, CSA_PREVIEW_APP, CSA_FINAL_APP)
     dotSize = IIf(v.DotBlankSizeMm > 0#, v.DotBlankSizeMm, 150#)
     tickSize = IIf(v.TickSizeMm > 0#, v.TickSizeMm, 100#)
+    gridLtScale = CSA_ParseScaleDenom(v.ScaleText) / 100#
 
     On Error GoTo Failed
 
@@ -86,7 +87,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
         End If
     Next i
 
-    ' 1b. Beam dashed rectangles & concrete hatch (05-CSA-Hatch, pattern scale = scale / 2)
+    ' 1b. Beam dashed rectangles & concrete hatch + brick step AR-B88 hatches (05-CSA-Hatch)
     stage = "Concrete: beam hatches & brick steps"
     For i = 0 To m.beamHatchCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.beamHatches(i).layerName)
@@ -117,10 +118,10 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
 
     dimTextH = ResolveDimTextHeight(doc, v.DimStyleName, firstDim)
 
-    ' 4. Elevation horizontal guides (01-CSA-Grid) + Cao do blocks (11-CSA-Cao Do, scale 0.25)
+    ' 4. Elevation horizontal guides (01-CSA-Grid, LinetypeScale = scale/100) + Cao do blocks
     stage = "Elevations: guides and Cao do"
     For i = 0 To m.levelCount - 1
-        DrawSecLevel space, doc, m.levels(i), isPreview, hasCaoDo, arialStyle, appTag, created
+        DrawSecLevel space, doc, m.levels(i), isPreview, hasCaoDo, gridLtScale, arialStyle, appTag, created
     Next i
 
     ' 5. Collect collision obstacles before rebar callouts (ModelSpace + planned rebar & dots)
@@ -386,7 +387,7 @@ Private Sub DrawSecStepHatch(ByVal space As Object, ByRef p As CSASecPoly, _
     Set boundEnt = space.AddLightWeightPolyline(coords)
     boundEnt.Closed = True
     TrackEntity boundEnt, layerName, appTag, created
-    TryCreateClosedHatch space, boundEnt, "ANSI31", "", hatchScale, layerName, appTag, created
+    TryCreateClosedHatch space, boundEnt, "AR-B88", "ANSI31", hatchScale, layerName, appTag, created
 End Sub
 
 Private Sub DrawSecLine(ByVal space As Object, ByRef seg As CSASecLine, _
@@ -485,14 +486,20 @@ End Function
 ' =============================================================================
 Private Sub DrawSecLevel(ByVal space As Object, ByVal doc As Object, ByRef lv As CSASecLevel, _
                          ByVal isPreview As Boolean, ByVal hasCaoDo As Boolean, _
-                         ByVal arialStyle As String, ByVal appTag As String, _
-                         ByVal created As Collection)
+                         ByVal gridLtScale As Double, ByVal arialStyle As String, _
+                         ByVal appTag As String, ByVal created As Collection)
     Dim gLayer As String, bLayer As String, lnObj As Object, blkObj As Object
     gLayer = IIf(isPreview, CSA_LAYER_PREVIEW, lv.guideLayer)
     bLayer = IIf(isPreview, CSA_LAYER_PREVIEW, lv.blockLayer)
 
     Set lnObj = space.AddLine(CSA_Point3D(lv.xLeft, lv.y, 0#), CSA_Point3D(lv.xRight, lv.y, 0#))
     TrackEntity lnObj, gLayer, appTag, created
+    If gridLtScale > 0# Then
+        On Error Resume Next
+        lnObj.LinetypeScale = gridLtScale
+        Err.Clear
+        On Error GoTo 0
+    End If
 
     If hasCaoDo Then
         Set blkObj = TryInsertSectionBlock(space, "Cao do", bLayer, CSA_Point3D(lv.xRight, lv.y, 0#), _
@@ -631,17 +638,32 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
                             On Error GoTo 0
                         End If
 
-                        ' 4. Record final label bbox as obstacle and compute exact shelf route
+                        ' 4. Record final label bbox as obstacle and extend shelf cleanly to bubble rim
                         If TryGetBBox(noteObj, nLx, nLy, nHx, nHy) Then
                             AddObs obs, obsCount, obsCap, True, nLx, nLy, nHx, nHy
-                        End If
-                        If TryGetBBox(textAtt, tLx, tLy, tHx, tHy) Then
+                            If TryGetBBox(textAtt, tLx, tLy, tHx, tHy) Then
+                                shelfY = tLy - margin
+                                textMidX = (tLx + tHx) * 0.5
+                                farX = ComputeBubbleTouchX(nLx, nLy, nHx, nHy, shelfY, _
+                                                           (co.targetX < textMidX), _
+                                                           IIf(co.targetX < textMidX, tHx, tLx))
+                                If co.targetX < textMidX Then
+                                    If farX < tHx Then farX = tHx
+                                Else
+                                    If farX > tLx Then farX = tLx
+                                End If
+                            Else
+                                shelfY = nLy - margin
+                                farX = ComputeBubbleTouchX(nLx, nLy, nHx, nHy, shelfY, _
+                                                           co.isRight, IIf(co.isRight, nHx, nLx))
+                            End If
+                        ElseIf TryGetBBox(textAtt, tLx, tLy, tHx, tHy) Then
                             shelfY = tLy - margin
                             textMidX = (tLx + tHx) * 0.5
                             farX = IIf(co.targetX < textMidX, tHx, tLx)
                         Else
-                            shelfY = nLy - margin
-                            farX = IIf(co.isRight, nHx, nLx)
+                            shelfY = co.shelfY
+                            farX = co.shelfX + IIf(co.isRight, 200#, -200#)
                         End If
                         placedBlock = True
                     End If
@@ -657,7 +679,8 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
                     If TryGetBBox(noteObj, nLx, nLy, nHx, nHy) Then
                         AddObs obs, obsCount, obsCap, True, nLx, nLy, nHx, nHy
                         shelfY = nLy - margin
-                        farX = IIf(co.isRight, nHx, nLx)
+                        farX = ComputeBubbleTouchX(nLx, nLy, nHx, nHy, shelfY, _
+                                                   co.isRight, IIf(co.isRight, nHx, nLx))
                     Else
                         shelfY = co.shelfY
                         farX = co.shelfX + IIf(co.isRight, 200#, -200#)
@@ -714,6 +737,30 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
     AddObs obs, obsCount, obsCap, False, p0.X, p0.Y, p1.X, p1.Y
     AddObs obs, obsCount, obsCap, False, p1.X, p1.Y, p2.X, p2.Y
 End Sub
+
+Private Function ComputeBubbleTouchX(ByVal nLx As Double, ByVal nLy As Double, _
+                                     ByVal nHx As Double, ByVal nHy As Double, _
+                                     ByVal shelfY As Double, ByVal bubbleOnRight As Boolean, _
+                                     ByVal fallbackX As Double) As Double
+    ' Computes the exact X where the horizontal leader shelf at Y = shelfY touches
+    ' the circumference of the rebar mark circle bubble in CSA_Sohieu-KCthep.
+    Dim diam As Double, rad As Double, cy As Double, cx As Double, dy As Double, dx As Double
+    diam = nHy - nLy
+    If diam <= 1# Then
+        ComputeBubbleTouchX = fallbackX
+        Exit Function
+    End If
+    rad = diam * 0.5
+    cy = (nLy + nHy) * 0.5
+    cx = IIf(bubbleOnRight, nHx - rad, nLx + rad)
+    dy = Abs(cy - shelfY)
+    If dy < rad Then
+        dx = Sqr(rad * rad - dy * dy)
+        ComputeBubbleTouchX = IIf(bubbleOnRight, cx - dx, cx + dx)
+    Else
+        ComputeBubbleTouchX = IIf(bubbleOnRight, cx - rad, cx + rad)
+    End If
+End Function
 
 Private Function TryAddCalloutLeader(ByVal space As Object, _
                                      ByRef p0 As CSAPt2D, ByRef p1 As CSAPt2D, ByRef p2 As CSAPt2D, _
@@ -785,9 +832,10 @@ Private Sub DrawFallbackBarNote(ByVal space As Object, ByRef co As CSASecCallout
                                 ByRef obs() As CSASecObstacle, ByRef obsCount As Long, ByRef obsCap As Long, _
                                 ByRef outShelfY As Double, ByRef outFarX As Double)
     ' Clean vector fallback when CSA_Sohieu-KCthep block is missing from a bare DWG,
-    ' still obeying exact collision avoidance and shelf geometry.
+    ' still obeying exact collision avoidance and shelf geometry touching the mark circle.
     Dim rCirc As Double, specW As Double, bx1 As Double, by1 As Double, bx2 As Double, by2 As Double
-    Dim colDx As Double, colDy As Double, circX As Double, textX As Double, baseY As Double
+    Dim colDx As Double, colDy As Double, circX As Double, circY As Double, textX As Double, baseY As Double
+    Dim dy As Double, dx As Double
     Dim circObj As Object, markObj As Object, specObj As Object
 
     rCirc = IIf(dimTextH > 40#, dimTextH * 0.9, 55#)
@@ -810,22 +858,28 @@ Private Sub DrawFallbackBarNote(ByVal space As Object, ByRef co As CSASecCallout
     by1 = by1 + colDy: by2 = by2 + colDy
     baseY = baseY + colDy
 
+    circY = baseY + rCirc * 0.6
+    outShelfY = by1
     If co.isRight Then
         textX = bx1
         circX = bx2 - rCirc
-        outFarX = bx1 + specW
     Else
         circX = bx1 + rCirc
         textX = bx1 + 2# * rCirc + margin
-        outFarX = textX
     End If
-    outShelfY = by1
+    dy = Abs(circY - outShelfY)
+    If dy < rCirc Then
+        dx = Sqr(rCirc * rCirc - dy * dy)
+        outFarX = IIf(co.isRight, circX - dx, circX + dx)
+    Else
+        outFarX = IIf(co.isRight, circX - rCirc, circX + rCirc)
+    End If
 
-    Set circObj = space.AddCircle(CSA_Point3D(circX, baseY + rCirc * 0.6, 0#), rCirc)
+    Set circObj = space.AddCircle(CSA_Point3D(circX, circY, 0#), rCirc)
     TrackEntity circObj, layerName, appTag, created
-    Set markObj = DrawSecTextAt(space, circX, baseY + rCirc * 0.6, dimTextH * 0.9, co.markText, _
+    Set markObj = DrawSecTextAt(space, circX, circY, dimTextH * 0.9, co.markText, _
                                 layerName, False, arialStyle, appTag, created)
-    CenterObjectAt markObj, circX, baseY + rCirc * 0.6
+    CenterObjectAt markObj, circX, circY
     Set specObj = DrawSecTextAt(space, textX, baseY, dimTextH, co.barSpecText, _
                                 layerName, False, arialStyle, appTag, created)
     AddObs obs, obsCount, obsCap, True, bx1, by1, bx2, by2

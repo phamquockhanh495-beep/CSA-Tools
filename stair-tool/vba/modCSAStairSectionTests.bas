@@ -244,23 +244,43 @@ Public Sub CSA_TestSectionParity()
     RequireClose raw(15).X, raw(14).X, 0.001, "Beamless miter STT 16 must coincide with STT 15"
     RequireClose raw(19).X, raw(14).X, 0.001, "Beamless miter STT 20 must coincide with STT 15"
 
-    ' 7. Stair steps drawing modes: RC (21-CSA-BD) and BRICK (05-CSA-Hatch)
+    ' 7. Stair steps sitting directly on raw(2)->raw(3) (treadN = FlightSteps - 1 = 11) + custom HatchScale
     v = CSA_DefaultInput()
+    v.HatchScale = 8#
     v.StepDrawMode = "RC"
+    CSA_ComputeSection24Points v, 0#, 0#, raw, issue
     CSA_BuildSectionModel v, m
+    RequireClose m.hatchScale, 8#, 0.001, "Custom UI HatchScale override mismatch."
     RequireSec m.stepHatchCount = 0, "RC steps should not create brick hatch."
     RequireSec m.polys(m.polyCount - 1).layerName = CSA_LAYER_CONCRETE, "RC steps must use 21-CSA-BD."
+    RequireSec m.polys(m.polyCount - 1).ptCount = 2 * (v.FlightSteps - 1) + 1, "RC sawtooth point count mismatch."
+    RequireClose m.polys(m.polyCount - 1).xs(m.polys(m.polyCount - 1).ptCount - 1), raw(3).X, 0.01, "RC steps must terminate at STT 4 X."
+    RequireClose m.polys(m.polyCount - 1).ys(m.polys(m.polyCount - 1).ptCount - 1), raw(3).Y, 0.01, "RC steps must terminate at STT 4 Y."
+
     v.StepDrawMode = "BRICK"
     CSA_BuildSectionModel v, m
-    RequireSec m.stepHatchCount = 1, "BRICK steps must create 1 hatch polygon on 05-CSA-Hatch."
-    RequireSec m.stepHatches(0).layerName = CSA_LAYER_HATCH, "BRICK steps must use 05-CSA-Hatch."
+    RequireSec m.stepHatchCount = v.FlightSteps - 1, "BRICK steps must create FlightSteps-1 closed hatch triangles."
+    RequireSec m.stepHatches(0).layerName = CSA_LAYER_HATCH And m.stepHatches(0).ptCount = 3, "BRICK step triangles must use 05-CSA-Hatch."
 
-    ' 8. Optional R4 neck ties + 4%%C8 still activate cleanly for both necks on beam-free stair
+    ' 7b. Lower landing bottom callouts sit inside clear span (isRight=False) & lower neck callouts sit on RIGHT (isRight=True)
+    RequireSec m.callouts(2).isRight = False, "Lower landing bottom bar callout must point LEFT inside clear span."
+    RequireSec m.callouts(7).isRight = False, "Lower landing bottom dot callout must point LEFT inside clear span."
+    For i = 0 To m.calloutCount - 1
+        If m.callouts(i).barSpecText = "4%%C8" Then
+            RequireSec m.callouts(i).isRight = True, "Lower neck 4%%C8 callout must sit on RIGHT of neck."
+        End If
+    Next i
+
+    ' 7c. Invalid HatchScale <= 0 must fail preflight
+    v.HatchScale = 0#
+    RequireSec Not CSA_ValidateSectionPreflight(v, issue), "HatchScale <= 0 must fail preflight."
+
+    ' 8. Optional neck ties + 4%%C8 still activate cleanly for both necks on beam-free stair
     v = CSA_DefaultInput()
     v.LowInnerBeamW = 0#: v.LowBeamClearSpan = CSA_AutoLowerClearSpan(v)
     v.UpInnerBeamW = 0#: v.UpperJointMode = "Flush"
     v.DrawNeckStirrups = True
-    RequireSec CSA_ValidateSectionPreflight(v, issue), "No-beam R4 neck ties preflight failed: " & issue
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "No-beam neck ties preflight failed: " & issue
     CSA_BuildSectionModel v, m
     foundNeckTie = 0: found4d8 = False
     For i = 0 To m.polyCount - 1
@@ -270,7 +290,7 @@ Public Sub CSA_TestSectionParity()
             foundNeckTie = foundNeckTie + 1
         End If
     Next i
-    RequireSec foundNeckTie = 2, "Expected 2 R4 rounded neck stirrups on 19-CSA-Tie, got " & CStr(foundNeckTie)
+    RequireSec foundNeckTie = 2, "Expected 2 rounded neck stirrups on 19-CSA-Tie, got " & CStr(foundNeckTie)
     For i = 0 To m.calloutCount - 1
         If m.callouts(i).barSpecText = "4%%C8" Then found4d8 = True
     Next i
@@ -278,9 +298,9 @@ Public Sub CSA_TestSectionParity()
 
     CSA_SetLanguage prevLang
     MsgBox "100% UI Section & Joint Detailing parity tests PASSED!" & vbCrLf & _
-           "- Total beam height (slab + drop), dashed concrete beam hatch & beam-excluded landing dots verified" & vbCrLf & _
-           "- FitAnchorToBeam (>= 50 mm soffit clear), beamless miter joint & RC/BRICK steps verified" & vbCrLf & _
-           "- TH1/TH2/TH3/TH4 joints, bilingual EN/VI diagnostics & MText caption verified", _
+           "- Exact steps on raw(2)->raw(3), AR-B88 brick triangles & editable HatchScale verified" & vbCrLf & _
+           "- Concentric neck stirrup fillet, right-side neck callouts & clear-span landing callouts verified" & vbCrLf & _
+           "- TH1/TH2/TH3/TH4 joints, FitAnchorToBeam, bilingual EN/VI & MText captions verified", _
            vbInformation, "CSA Section Parity Test"
     Exit Sub
 

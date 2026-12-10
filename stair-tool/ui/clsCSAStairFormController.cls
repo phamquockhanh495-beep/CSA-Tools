@@ -81,6 +81,7 @@ Private lblUpBeamHdr As MSForms.Label
 Private lblUpBeamW As MSForms.Label
 Private lblUpDown As MSForms.Label
 Private lblStepMode As MSForms.Label
+Private lblHatchScale As MSForms.Label
 Private lblSupportSummary As MSForms.Label
 
 Private txtInclinedSlab As MSForms.TextBox
@@ -94,6 +95,7 @@ Private txtUpInnerBeamW As MSForms.TextBox
 Private txtUpOuterBeamW As MSForms.TextBox
 Private txtUpBeamDownstand As MSForms.TextBox
 Private WithEvents cboStepMode As MSForms.ComboBox
+Private txtHatchScale As MSForms.TextBox
 
 ' Tab 2: Rebar Detailing (full bar schedule, joint modes & landing switches)
 Private lblCover As MSForms.Label
@@ -388,8 +390,10 @@ Private Sub BuildLayout()
     Set txtUpBeamDownstand = AddLabeledText(pageBeam, "Upper Beam Height (mm):", "txtUpBeamDownstand", rowY, 176, 154, "beam", lblUpDown)
     rowY = rowY + rowStep + 2
     Set cboStepMode = AddLabeledCombo(pageBeam, "Stair Steps Drawing:", "cboStepMode", rowY, 176, 154, lblStepMode)
+    rowY = rowY + rowStep
+    Set txtHatchScale = AddLabeledText(pageBeam, "Hatch Pattern Scale:", "txtHatchScale", rowY, 176, 154, "hatch", lblHatchScale)
     rowY = rowY + rowStep + 4
-    Set lblSupportSummary = AddLabel(pageBeam, "lblSupportSummary", "Lower: Beam (Crossed) | Upper: Beam", 4, rowY, 326, 48, 8, False, CLR_NAVY)
+    Set lblSupportSummary = AddLabel(pageBeam, "lblSupportSummary", "Lower: Beam (Crossed) | Upper: Beam", 4, rowY, 326, 38, 8, False, CLR_NAVY)
     lblSupportSummary.BackStyle = 1
     lblSupportSummary.BackColor = CLR_SUMMARY_BG
     lblSupportSummary.WordWrap = True
@@ -584,6 +588,7 @@ Private Sub ApplyLanguage()
     lblUpBeamW.Caption = CSA_Tr("UP_BEAM_W")
     lblUpDown.Caption = CSA_Tr("UP_DOWN")
     lblStepMode.Caption = CSA_Tr("STEP_MODE")
+    lblHatchScale.Caption = CSA_Tr("HATCH_SCALE")
 
     lblCover.Caption = CSA_Tr("COVER")
     lblFlightBotBar.Caption = CSA_Tr("FLIGHT_BOT")
@@ -691,7 +696,10 @@ Private Sub LoadSavedPreferences(ByRef v As CSAStairInput)
     Dim savedScale As String, savedDim As String
     savedScale = GetSetting(REG_APP, REG_SECTION, "Scale", v.ScaleText)
     savedDim = GetSetting(REG_APP, REG_SECTION, "DimStyle", "")
-    If Len(savedScale) > 0 Then v.ScaleText = savedScale
+    If Len(savedScale) > 0 Then
+        v.ScaleText = savedScale
+        v.HatchScale = CSA_ParseScaleDenom(savedScale) / 2#
+    End If
     If Len(savedDim) > 0 Then
         v.DimStyleName = savedDim
     ElseIf cboDimStyle.ListIndex >= 0 Then
@@ -788,7 +796,8 @@ Public Sub OnFieldChanged(ByVal fieldKey As String)
     If fieldKey = "plan" Then
         EnsurePreviewTabFor "PLAN"
     ElseIf fieldKey = "l1" Or fieldKey = "l2" Or fieldKey = "l3" Or fieldKey = "slab" Or _
-           fieldKey = "beam" Or fieldKey = "lowclear" Or fieldKey = "rebar" Or fieldKey = "disp" Then
+           fieldKey = "beam" Or fieldKey = "lowclear" Or fieldKey = "hatch" Or _
+           fieldKey = "rebar" Or fieldKey = "disp" Then
         EnsurePreviewTabFor "SECTION"
     End If
 
@@ -891,6 +900,7 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.UpOuterBeamW = ParseUiDouble(CStr(txtUpOuterBeamW.Value))
     v.UpBeamDownstand = ParseUiDouble(CStr(txtUpBeamDownstand.Value))
     v.StepDrawMode = IndexToStepMode(cboStepMode.ListIndex)
+    v.HatchScale = ParseUiDouble(CStr(txtHatchScale.Value))
 
     ' Tab 2: Rebar
     v.CoverMm = ParseUiDouble(CStr(txtCover.Value))
@@ -999,6 +1009,7 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtUpOuterBeamW.Value = FormatTrim(v.UpOuterBeamW)
     txtUpBeamDownstand.Value = FormatTrim(v.UpBeamDownstand)
     cboStepMode.ListIndex = StepModeToIndex(v.StepDrawMode)
+    txtHatchScale.Value = FormatTrim(IIf(v.HatchScale > 0#, v.HatchScale, CSA_ParseScaleDenom(v.ScaleText) / 2#))
     lblSupportSummary.Caption = CSA_SupportLabel(v) & vbCrLf & CSA_Tr("HINT_REBAR_TAB")
 
     ' Tab 2: Rebar
@@ -1187,7 +1198,11 @@ Private Sub cboStepMode_Change()
 End Sub
 
 Private Sub cboScale_Change()
-    If Not mUpdating Then RefreshPreview
+    If mUpdating Then Exit Sub
+    mUpdating = True
+    txtHatchScale.Value = FormatTrim(CSA_ParseScaleDenom(CStr(cboScale.Value)) / 2#)
+    mUpdating = False
+    RefreshPreview
 End Sub
 
 Private Sub cboDirection_Change()

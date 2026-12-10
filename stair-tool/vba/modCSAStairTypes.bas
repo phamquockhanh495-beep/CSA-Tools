@@ -116,7 +116,8 @@ Public Type CSAStairInput
     DrawEndHooks As Boolean       ' True = 30 deg / 2d hooks; False = clean straight ends
     DrawNeckStirrups As Boolean   ' True = R4 rounded neck stirrup + 4d8 when beam-free neck > 100
     FitAnchorToBeam As Boolean    ' True = fit anchor to concrete/beam (>= 50 mm above beam soffit)
-    StepDrawMode As String        ' "NONE", "RC" (21-CSA-BD), or "BRICK" (05-CSA-Hatch)
+    StepDrawMode As String        ' "NONE", "RC" (21-CSA-BD), or "BRICK" (05-CSA-Hatch, AR-B88)
+    HatchScale As Double          ' Pattern scale for AR-CONC / AR-B88 hatches (default = scale / 2)
 End Type
 
 Public Type CSAFlight
@@ -268,6 +269,7 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.DrawNeckStirrups = False
     v.FitAnchorToBeam = False
     v.StepDrawMode = "NONE"
+    v.HatchScale = CSA_ParseScaleDenom(v.ScaleText) / 2#
     CSA_DefaultInput = v
 End Function
 

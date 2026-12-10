@@ -737,6 +737,10 @@ Public Function CSA_ValidateSectionPreflight(ByRef v As CSAStairInput, ByRef iss
         issue = CSA_Tr("ERR_TITLE_GAP")
         Exit Function
     End If
+    If v.HatchScale <= 0# Then
+        issue = CSA_Tr("ERR_HATCH_SCALE")
+        Exit Function
+    End If
     If v.PreviewRebar Then
         If v.DotBlankSizeMm <= 0# Or v.TickSizeMm <= 0# Then
             issue = CSA_Tr("ERR_ORIGIN_TICK")
@@ -783,13 +787,13 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     Dim distD As Double, distSp As Double, tmpClean As String
     Dim layerIdx As Long, isTop As Boolean, sideIdx As Long, isUpper As Boolean
     Dim barD As Double, barSpec As String, path2 As CSAPath2D, okPath As Boolean
-    Dim tBar As CSAPt2D, tDot As CSAPt2D, shelfPt As CSAPt2D, regName As String
+    Dim tBar As CSAPt2D, tDot As CSAPt2D, shelfPt As CSAPt2D, regName As String, callRight As Boolean
     Dim regNames As Variant, rIdx As Long, regEnabled As Boolean
     Dim dLine As CSASeg2D, dotsPath As CSAPath2D, k As Long
-    Dim nBox As CSANeckBox, rBox As CSAPath2D, nDots(0 To 3) As CSAPt2D
-    Dim nTarget As CSAPt2D, nShelf As CSAPt2D
+    Dim nBox As CSANeckBox, rBox As CSAPath2D, nDots(0 To 3) As CSAPt2D, rTie As Double
+    Dim nTarget As CSAPt2D, nShelf As CSAPt2D, botShelfY As Double
     Dim lowB As CSABeamBox, upB As CSABeamBox, stepModeU As String
-    Dim stepPoly As CSASecPoly, bStep As Double, hStep As Double, stepN As Long
+    Dim stepPoly As CSASecPoly, bStep As Double, hStep As Double, treadN As Long
 
     If Not CSA_ComputeSection24Points(v, v.InsertX, v.InsertY, raw, geomErr) Then Exit Sub
     BuildRawPath raw, rawPath
@@ -809,7 +813,7 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     titleH = IIf(v.TitleHeightMm > 0#, v.TitleHeightMm, 200#)
     symMark = Trim$(v.SectionMark)
     If Len(symMark) = 0 Then symMark = "1-1"
-    hScale = CSA_ParseScaleDenom(v.ScaleText) / 2#
+    hScale = IIf(v.HatchScale > 0#, v.HatchScale, CSA_ParseScaleDenom(v.ScaleText) / 2#)
     m.hatchScale = hScale
 
     ' 1. Closed concrete outline on 21-CSA-BD
@@ -908,9 +912,10 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
                     If okPath Then
                         AddPathPoly m, path2, CSA_LAYER_REBAR, False
                         If FindCalloutTargets(raw, cleanPoly, v, regName, isTop, tBar, tDot) Then
-                            shelfPt = CalcNotePosition(tBar, tDot, isTop, False, Not isTop)
+                            callRight = LandingCalloutRight(regName, isTop)
+                            shelfPt = CalcNotePosition(tBar, tDot, isTop, False, callRight, (regName = "LOWER" And Not isTop))
                             AddCallout m, tBar.X, tBar.Y, shelfPt.X, shelfPt.Y, CStr(markNo), _
-                                       CSA_FormatBarNotation(barSpec, v.BarSymbol), False, Not isTop
+                                       CSA_FormatBarNotation(barSpec, v.BarSymbol), False, callRight
                         End If
                         markNo = markNo + 1
                     End If
@@ -939,9 +944,10 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
                             AddSecDot m, dotsPath.pts(k).X, dotsPath.pts(k).Y, distD, CSA_LAYER_REBAR
                         Next k
                         If FindCalloutTargets(raw, cleanPoly, v, regName, isTop, tBar, tDot) Then
-                            shelfPt = CalcNotePosition(tBar, tDot, isTop, True, Not isTop)
+                            callRight = LandingCalloutRight(regName, isTop)
+                            shelfPt = CalcNotePosition(tBar, tDot, isTop, True, callRight, (regName = "LOWER" And Not isTop))
                             AddCallout m, tDot.X, tDot.Y, shelfPt.X, shelfPt.Y, CStr(markNo), _
-                                       CSA_FormatBarNotation(v.DistBar, v.BarSymbol), True, Not isTop
+                                       CSA_FormatBarNotation(v.DistBar, v.BarSymbol), True, callRight
                         End If
                         markNo = markNo + 1
                     End If
@@ -949,49 +955,78 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
             Next rIdx
         Next layerIdx
 
-        ' 5d. Optional / automatic (>=200mm) neck stirrups (R4 rounded closed polyline on 19-CSA-Tie + 4d8)
+        ' 5d. Optional / automatic (>=200mm) neck stirrups on 19-CSA-Tie + 4d8 corner bars.
+        ' Fillet radius hugs the outer circumference of the 0.65-scale CHAM THEP corner dots concentrically.
+        ' Lower neck callouts sit cleanly to the RIGHT of the neck under the inclined flight.
         For sideIdx = 0 To 1
             isUpper = (sideIdx = 1)
             If NeckEnabled(raw, v, isUpper) Then
                 nBox = CalcNeckBox(raw, cover, isUpper)
-                BuildRoundedBox nBox, 4#, rBox
+                rTie = CalcNeckFilletRadius(nBox)
+                BuildRoundedBox nBox, rTie, rBox
                 AddRoundedRectPoly m, rBox, CSA_LAYER_TIE
-                CalcNeckDots nBox, nDots
+                CalcNeckDots nBox, rTie, nDots
                 For k = 0 To 3
                     AddSecDot m, nDots(k).X, nDots(k).Y, 8#, CSA_LAYER_REBAR
                 Next k
-                nTarget = CSA_Pt((nBox.leftX + nBox.rightX) * 0.5, nBox.bottomY)
-                nShelf = CSA_Pt(IIf(isUpper, nBox.rightX + 100#, nBox.leftX - 100#), nBox.bottomY - 200#)
-                AddCallout m, nTarget.X, nTarget.Y, nShelf.X, nShelf.Y, CStr(markNo), _
-                           CSA_FormatBarNotation("8a200", v.BarSymbol), False, isUpper
-                markNo = markNo + 1
-                nTarget = nDots(IIf(isUpper, 1, 0))
-                nShelf = CSA_Pt(nShelf.X, nShelf.Y - 200#)
-                AddCallout m, nTarget.X, nTarget.Y, nShelf.X, nShelf.Y, CStr(markNo), _
-                           CSA_FormatBarNotation("8a200", v.BarSymbol, 4), True, isUpper
-                markNo = markNo + 1
+                If isUpper Then
+                    nTarget = CSA_Pt((nBox.leftX + nBox.rightX) * 0.5, nBox.bottomY)
+                    nShelf = CSA_Pt(nBox.rightX + 100#, nBox.bottomY - 200#)
+                    AddCallout m, nTarget.X, nTarget.Y, nShelf.X, nShelf.Y, CStr(markNo), _
+                               CSA_FormatBarNotation("8a200", v.BarSymbol), False, True
+                    markNo = markNo + 1
+                    nTarget = nDots(1)
+                    nShelf = CSA_Pt(nShelf.X, nShelf.Y - 200#)
+                    AddCallout m, nTarget.X, nTarget.Y, nShelf.X, nShelf.Y, CStr(markNo), _
+                               CSA_FormatBarNotation("8a200", v.BarSymbol, 4), True, True
+                    markNo = markNo + 1
+                Else
+                    ' Lower neck: place both callouts to the RIGHT of the neck (open area beneath inclined slab)
+                    botShelfY = nBox.bottomY + 20#
+                    If botShelfY > (nBox.topY - 190#) Then botShelfY = nBox.topY - 190#
+                    nTarget = CSA_Pt(nBox.rightX, nBox.bottomY + (nBox.topY - nBox.bottomY) * 0.45)
+                    nShelf = CSA_Pt(nBox.rightX + 140#, botShelfY)
+                    AddCallout m, nTarget.X, nTarget.Y, nShelf.X, nShelf.Y, CStr(markNo), _
+                               CSA_FormatBarNotation("8a200", v.BarSymbol), False, True
+                    markNo = markNo + 1
+                    nTarget = nDots(2) ' Top-right corner dot
+                    nShelf = CSA_Pt(nBox.rightX + 140#, nBox.topY - 10#)
+                    AddCallout m, nTarget.X, nTarget.Y, nShelf.X, nShelf.Y, CStr(markNo), _
+                               CSA_FormatBarNotation("8a200", v.BarSymbol, 4), True, True
+                    markNo = markNo + 1
+                End If
             End If
         Next sideIdx
     End If
 
-    ' 6. Optional stair steps: RC concrete (21-CSA-BD) or Brick masonry (05-CSA-Hatch)
+    ' 6. Optional stair steps sitting directly on the inclined slab top line raw(2)->raw(3):
+    '    treadN = FlightSteps - 1 step triangles so every inner step corner lies collinear with
+    '    raw(2)->raw(3), each riser height equals av21 (= raw(4).Y - raw(3).Y), and the final
+    '    riser raw(3)->raw(4) meets the upper landing seamlessly.
+    '    - RC: open sawtooth polyline on 21-CSA-BD
+    '    - BRICK: treadN individual closed 3-vertex triangles on 05-CSA-Hatch (hatched with AR-B88)
     stepModeU = UCase$(Trim$(v.StepDrawMode))
-    If (stepModeU = "RC" Or stepModeU = "BRICK") And v.FlightSteps > 0 Then
-        stepN = v.FlightSteps
-        If stepN > 60 Then stepN = 60
-        bStep = (raw(3).X - raw(2).X) / CDbl(stepN)
-        hStep = (raw(4).Y - raw(2).Y) / CDbl(stepN)
+    If (stepModeU = "RC" Or stepModeU = "BRICK") And v.FlightSteps >= 2 Then
+        treadN = v.FlightSteps - 1
+        If treadN > 60 Then treadN = 60
+        bStep = (raw(3).X - raw(2).X) / CDbl(treadN)
+        hStep = (raw(3).Y - raw(2).Y) / CDbl(treadN)
         If bStep > 1# And hStep > 1# Then
-            InitPoly stepPoly, IIf(stepModeU = "BRICK", CSA_LAYER_HATCH, CSA_LAYER_CONCRETE), (stepModeU = "BRICK")
-            AddPolyPt stepPoly, raw(2).X, raw(2).Y
-            For k = 0 To stepN - 1
-                AddPolyPt stepPoly, raw(2).X + CDbl(k) * bStep, raw(2).Y + CDbl(k + 1) * hStep
-                AddPolyPt stepPoly, raw(2).X + CDbl(k + 1) * bStep, raw(2).Y + CDbl(k + 1) * hStep
-            Next k
             If stepModeU = "BRICK" Then
-                AddPolyPt stepPoly, raw(3).X, raw(3).Y
-                AddStepHatchPoly m, stepPoly
+                For k = 0 To treadN - 1
+                    InitPoly stepPoly, CSA_LAYER_HATCH, True
+                    AddPolyPt stepPoly, raw(2).X + CDbl(k) * bStep, raw(2).Y + CDbl(k) * hStep
+                    AddPolyPt stepPoly, raw(2).X + CDbl(k) * bStep, raw(2).Y + CDbl(k + 1) * hStep
+                    AddPolyPt stepPoly, raw(2).X + CDbl(k + 1) * bStep, raw(2).Y + CDbl(k + 1) * hStep
+                    AddStepHatchPoly m, stepPoly
+                Next k
             Else
+                InitPoly stepPoly, CSA_LAYER_CONCRETE, False
+                AddPolyPt stepPoly, raw(2).X, raw(2).Y
+                For k = 0 To treadN - 1
+                    AddPolyPt stepPoly, raw(2).X + CDbl(k) * bStep, raw(2).Y + CDbl(k + 1) * hStep
+                    AddPolyPt stepPoly, raw(2).X + CDbl(k + 1) * bStep, raw(2).Y + CDbl(k + 1) * hStep
+                Next k
                 CommitPoly m, stepPoly
             End If
         End If
@@ -1682,13 +1717,26 @@ Private Sub BuildRoundedBox(ByRef b As CSANeckBox, ByVal r As Double, ByRef outP
     CSA_PathPush outPath, CSA_Pt(b.leftX, b.bottomY + r)
 End Sub
 
-Private Sub CalcNeckDots(ByRef b As CSANeckBox, ByRef outDots() As CSAPt2D)
-    Dim r As Double
-    r = 1.5 * 8# * 0.5 ' 6 mm display radius for d8
-    outDots(0) = CSA_Pt(b.leftX + r, b.bottomY + r)
-    outDots(1) = CSA_Pt(b.rightX - r, b.bottomY + r)
-    outDots(2) = CSA_Pt(b.rightX - r, b.topY - r)
-    outDots(3) = CSA_Pt(b.leftX + r, b.topY - r)
+Private Function CalcNeckFilletRadius(ByRef b As CSANeckBox) As Double
+    ' Concentric fillet radius matching the outer rim of the 0.65-scale CHAM THEP corner dots (~10 mm),
+    ' capped safely if the neck box is narrow so quarter-arcs never invert.
+    Dim r As Double, maxR As Double, halfW As Double, halfH As Double
+    r = 10#
+    halfW = (b.rightX - b.leftX) * 0.45
+    halfH = (b.topY - b.bottomY) * 0.45
+    maxR = IIf(halfW < halfH, halfW, halfH)
+    If maxR < 4# Then maxR = 4#
+    If r > maxR Then r = maxR
+    CalcNeckFilletRadius = r
+End Function
+
+Private Sub CalcNeckDots(ByRef b As CSANeckBox, ByVal rTie As Double, ByRef outDots() As CSAPt2D)
+    ' Places the 4 corner dots concentric with the 4 stirrup corner fillet arcs of radius rTie
+    ' so the stirrup wraps tangentially around the outside of each corner dot.
+    outDots(0) = CSA_Pt(b.leftX + rTie, b.bottomY + rTie)
+    outDots(1) = CSA_Pt(b.rightX - rTie, b.bottomY + rTie)
+    outDots(2) = CSA_Pt(b.rightX - rTie, b.topY - rTie)
+    outDots(3) = CSA_Pt(b.leftX + rTie, b.topY - rTie)
 End Sub
 
 Private Function NeckError(ByRef raw() As CSAPt2D, ByRef poly As CSAPath2D, _
@@ -1770,17 +1818,27 @@ Private Sub BuildStations(ByRef a As CSAPt2D, ByRef b As CSAPt2D, ByVal spacing 
     Next i
 End Sub
 
+Private Function LandingCalloutRight(ByVal region As String, ByVal isTop As Boolean) As Boolean
+    ' Lower landing bottom callouts point LEFT into the open clear span between the 2 lower beams
+    ' (symmetrical with lower landing top callouts) instead of crossing the inner support beam.
+    If UCase$(Trim$(region)) = "LOWER" Then
+        LandingCalloutRight = False
+    Else
+        LandingCalloutRight = (Not isTop)
+    End If
+End Function
+
 Private Function FindCalloutTargets(ByRef raw() As CSAPt2D, ByRef poly As CSAPath2D, _
                                     ByRef v As CSAStairInput, ByVal region As String, _
                                     ByVal isTop As Boolean, ByRef outBarPt As CSAPt2D, _
                                     ByRef outDotPt As CSAPt2D) As Boolean
-    ' Exact port of csar:callout-targets (real dot + real bar 50 mm horizontally apart;
-    ' v5.6: lower-layer longitudinal stem sits 50 mm to the RIGHT of dot stem).
+    ' Real dot + real bar 50 mm horizontally apart; bar stem sits on the shelf direction side
+    ' so shorter bar stem and longer dot stem never cross each other.
     Dim cover As Double, ancMult As Double, mainD As Double, mainSp As Double, distD As Double, distSp As Double
     Dim tmpClean As String, axis As CSASeg2D, dLine As CSASeg2D, barPath As CSAPath2D
     Dim dots As CSAPath2D, dotIdx As Long, pickFrac As Double
     Dim firstCand As CSAPt2D, secondCand As CSAPt2D, tmpPt As CSAPt2D
-    Dim okFirst As Boolean, okSecond As Boolean, span As Double
+    Dim okFirst As Boolean, okSecond As Boolean, span As Double, shelfRight As Boolean
 
     cover = v.CoverMm
     ancMult = IIf(v.AnchorFactor > 0#, v.AnchorFactor, 30#)
@@ -1808,7 +1866,8 @@ Private Function FindCalloutTargets(ByRef raw() As CSAPt2D, ByRef poly As CSAPat
 
     okFirst = CSA_AtX(axis.A, axis.B, outDotPt.X - 50#, firstCand)
     okSecond = CSA_AtX(axis.A, axis.B, outDotPt.X + 50#, secondCand)
-    If Not isTop Then
+    shelfRight = LandingCalloutRight(region, isTop)
+    If shelfRight Then
         tmpPt = firstCand: firstCand = secondCand: secondCand = tmpPt
         Dim tmpB As Boolean
         tmpB = okFirst: okFirst = okSecond: okSecond = tmpB
@@ -1833,15 +1892,22 @@ End Function
 
 Private Function CalcNotePosition(ByRef barPt As CSAPt2D, ByRef dotPt As CSAPt2D, _
                                   ByVal isTop As Boolean, ByVal isDotted As Boolean, _
-                                  ByVal isRight As Boolean) As CSAPt2D
-    ' Exact port of csar:note-position: 100 mm clear horizontally, 200/400 mm shelves.
-    Dim xVal As Double, yVal As Double
-    If isRight Then
-        xVal = IIf(barPt.X > dotPt.X, barPt.X, dotPt.X) + 100#
+                                  ByVal isRight As Boolean, _
+                                  Optional ByVal compactLower As Boolean = False) As CSAPt2D
+    ' 100 mm clear horizontally, 200/400 mm shelves (compact 60 mm / 150-320 mm inside lower beam pocket).
+    Dim xVal As Double, yVal As Double, dxOff As Double, dyOff As Double
+    dxOff = IIf(compactLower, 60#, 100#)
+    If compactLower Then
+        dyOff = IIf(isDotted, 320#, 150#)
     Else
-        xVal = IIf(barPt.X < dotPt.X, barPt.X, dotPt.X) - 100#
+        dyOff = IIf(isDotted, 400#, 200#)
     End If
-    yVal = barPt.Y + IIf(isTop, 1#, -1#) * IIf(isDotted, 400#, 200#)
+    If isRight Then
+        xVal = IIf(barPt.X > dotPt.X, barPt.X, dotPt.X) + dxOff
+    Else
+        xVal = IIf(barPt.X < dotPt.X, barPt.X, dotPt.X) - dxOff
+    End If
+    yVal = barPt.Y + IIf(isTop, 1#, -1#) * dyOff
     CalcNotePosition = CSA_Pt(xVal, yVal)
 End Function
 
