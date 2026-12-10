@@ -69,6 +69,13 @@ Public Type CSAPlanModel
     dimCount As Long
     cutSyms() As CSAPlanCutSym
     cutSymCount As Long
+    hasTitle As Boolean
+    titleX As Double
+    titleY As Double
+    titleHeight As Double
+    titleText As String
+    titleScaleText As String
+    titleLayer As String
     minX As Double
     minY As Double
     maxX As Double
@@ -253,12 +260,25 @@ Public Sub CSA_BuildPlanModel(ByRef v As CSAStairInput, ByRef m As CSAPlanModel)
         End If
     End If
 
-    ' Plan title centered below stair
-    titleText = "PLAN VIEW - " & Trim$(v.StairName)
-    AddText m, x0 + totalW * 0.5, y0 - 420#, 180#, titleText, CSA_LAYER_TEXT, True
+    ' Plan title MText centered below stair: underlined stair name + scale line
+    titleText = Trim$(v.StairName)
+    If Len(titleText) = 0 Then titleText = "1"
+    If CSA_CurrentLang() = CSA_LANG_VI Then
+        If StrComp(Left$(titleText, 6), "THANG ", vbTextCompare) = 0 Then
+            titleText = Trim$(Mid$(titleText, 7))
+            If Len(titleText) = 0 Then titleText = Trim$(v.StairName)
+        End If
+    End If
+    m.hasTitle = True
+    m.titleX = x0 + totalW * 0.5
+    m.titleY = y0 - 420#
+    m.titleHeight = 180#
+    m.titleText = CSA_Tr("CAD_TITLE_PLAN") & titleText
+    m.titleScaleText = CSA_Tr("CAD_SCALE_PREFIX") & CSA_FormatScaleSlash(v.ScaleText)
+    m.titleLayer = CSA_LAYER_TEXT
 
     m.minX = x0 - 750#
-    m.minY = y0 - 600#
+    m.minY = y0 - 760#
     m.maxX = x0 + totalW + 450#
     m.maxY = y0 + totalH + 850#
 End Sub
@@ -270,6 +290,10 @@ Private Sub ResetModel(ByRef m As CSAPlanModel)
     m.textCount = 0
     m.dimCount = 0
     m.cutSymCount = 0
+    m.hasTitle = False
+    m.titleText = ""
+    m.titleScaleText = ""
+    m.titleLayer = CSA_LAYER_TEXT
     Erase m.lines
     Erase m.rects
     Erase m.circles

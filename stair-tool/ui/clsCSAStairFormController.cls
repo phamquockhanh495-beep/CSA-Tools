@@ -30,7 +30,6 @@ Private mForm As Object
 Private mWatchers As Collection
 Private mUpdating As Boolean
 Private mNeedsCenter As Boolean
-Private mLastL1 As Double
 Private mSectionZoom As String
 Private mActionNotice As String
 Private mActionIsError As Boolean
@@ -71,7 +70,7 @@ Private txtLandingWidth As MSForms.TextBox
 Private WithEvents cboDimStyle As MSForms.ComboBox
 Private WithEvents cboScale As MSForms.ComboBox
 
-' Tab 1: Concrete & Support Beams (Slabs & 4 beams; 0 = no beam)
+' Tab 1: Concrete & Support Beams (Slabs, 4 beams & stair steps; 0 = no beam)
 Private lblIncSlab As MSForms.Label
 Private lblLandSlabs As MSForms.Label
 Private lblLowBeamHdr As MSForms.Label
@@ -81,6 +80,7 @@ Private lblLowDown As MSForms.Label
 Private lblUpBeamHdr As MSForms.Label
 Private lblUpBeamW As MSForms.Label
 Private lblUpDown As MSForms.Label
+Private lblStepMode As MSForms.Label
 Private lblSupportSummary As MSForms.Label
 
 Private txtInclinedSlab As MSForms.TextBox
@@ -93,6 +93,7 @@ Private txtLowBeamDownstand As MSForms.TextBox
 Private txtUpInnerBeamW As MSForms.TextBox
 Private txtUpOuterBeamW As MSForms.TextBox
 Private txtUpBeamDownstand As MSForms.TextBox
+Private WithEvents cboStepMode As MSForms.ComboBox
 
 ' Tab 2: Rebar Detailing (full bar schedule, joint modes & landing switches)
 Private lblCover As MSForms.Label
@@ -126,6 +127,7 @@ Private WithEvents chkUpperLandDots As MSForms.CheckBox
 Private WithEvents chkLowerLandDots As MSForms.CheckBox
 Private WithEvents chkEndHooks As MSForms.CheckBox
 Private WithEvents chkNeckStirrups As MSForms.CheckBox
+Private WithEvents chkFitAnchorToBeam As MSForms.CheckBox
 
 ' Tab 3: Display Options & Plan View Parameters
 Private lblTitleGap As MSForms.Label
@@ -191,7 +193,6 @@ Public Sub Attach(ByVal form As Object)
     BuildLayout
     LoadCadDimStyles
     LoadSavedPreferences gCSAStair
-    mLastL1 = gCSAStair.LowerLandingLen
     ApplyLanguage
     WriteForm gCSAStair
     UpdateZoomButtons
@@ -289,7 +290,7 @@ Private Sub BuildLayout()
     Dim pageGen As Object, pageBeam As Object, pageRebar As Object, pageDisp As Object
     Dim rowY As Double, rowStep As Double
 
-    mForm.Caption = "Stair Drawing  |  CSA Tools"
+    mForm.Caption = "CSA Stair Drawing  |  CSA Tools"
     mForm.Width = 904
     mForm.Height = 562
     mForm.BackColor = CLR_FORM_BG
@@ -362,38 +363,40 @@ Private Sub BuildLayout()
     cboScale.AddItem "1:75"
     cboScale.AddItem "1:100"
 
-    ' Tab 1: Concrete Slabs & Support Beams (0 = no beam)
+    ' Tab 1: Concrete Slabs, Support Beams (total height includes horizontal slab) & Steps
     Set pageBeam = mpgParams.Pages(1)
-    rowY = 8: rowStep = 26
+    rowY = 6: rowStep = 23
     Set txtInclinedSlab = AddLabeledText(pageBeam, "Inclined Slab Thickness:", "txtInclinedSlab", rowY, 176, 154, "slab", lblIncSlab)
     rowY = rowY + rowStep
     Set txtLowerSlab = AddLabeledText(pageBeam, "Lower / Upper Slab (mm):", "txtLowerSlab", rowY, 176, 74, "slab", lblLandSlabs)
     Set txtUpperSlab = AddSmallText(pageBeam, "txtUpperSlab", 256, rowY, 74, "slab")
-    rowY = rowY + rowStep + 4
-    Set lblLowBeamHdr = AddLabel(pageBeam, "lblLowBeamHdr", "Lower Landing Beams (0 = no beam)", 4, rowY, 326, 16, 8.5, True, CLR_NAVY)
-    rowY = rowY + 20
+    rowY = rowY + rowStep + 2
+    Set lblLowBeamHdr = AddLabel(pageBeam, "lblLowBeamHdr", "Lower Landing Beams (0 = no beam)", 4, rowY, 326, 15, 8.5, True, CLR_NAVY)
+    rowY = rowY + 17
     Set txtLowOuterBeamW = AddLabeledText(pageBeam, "Outer / Inner Beam Width:", "txtLowOuterBeamW", rowY, 176, 74, "beam", lblLowBeamW)
     Set txtLowInnerBeamW = AddSmallText(pageBeam, "txtLowInnerBeamW", 256, rowY, 74, "beam")
     rowY = rowY + rowStep
-    Set txtLowBeamClearSpan = AddLabeledText(pageBeam, "Lower Clear Span (mm):", "txtLowBeamClearSpan", rowY, 176, 154, "beam", lblLowClear)
+    Set txtLowBeamClearSpan = AddLabeledText(pageBeam, "Lower Clear Span (mm):", "txtLowBeamClearSpan", rowY, 176, 154, "lowclear", lblLowClear)
     rowY = rowY + rowStep
-    Set txtLowBeamDownstand = AddLabeledText(pageBeam, "Lower Beam Downstand:", "txtLowBeamDownstand", rowY, 176, 154, "beam", lblLowDown)
-    rowY = rowY + rowStep + 4
-    Set lblUpBeamHdr = AddLabel(pageBeam, "lblUpBeamHdr", "Upper Landing Beams (0 = no beam)", 4, rowY, 326, 16, 8.5, True, CLR_NAVY)
-    rowY = rowY + 20
+    Set txtLowBeamDownstand = AddLabeledText(pageBeam, "Lower Beam Height (mm):", "txtLowBeamDownstand", rowY, 176, 154, "beam", lblLowDown)
+    rowY = rowY + rowStep + 2
+    Set lblUpBeamHdr = AddLabel(pageBeam, "lblUpBeamHdr", "Upper Landing Beams (0 = no beam)", 4, rowY, 326, 15, 8.5, True, CLR_NAVY)
+    rowY = rowY + 17
     Set txtUpInnerBeamW = AddLabeledText(pageBeam, "Inner / Outer Beam Width:", "txtUpInnerBeamW", rowY, 176, 74, "beam", lblUpBeamW)
     Set txtUpOuterBeamW = AddSmallText(pageBeam, "txtUpOuterBeamW", 256, rowY, 74, "beam")
     rowY = rowY + rowStep
-    Set txtUpBeamDownstand = AddLabeledText(pageBeam, "Upper Beam Downstand:", "txtUpBeamDownstand", rowY, 176, 154, "beam", lblUpDown)
-    rowY = rowY + rowStep + 8
-    Set lblSupportSummary = AddLabel(pageBeam, "lblSupportSummary", "Lower: Beam (Crossed) | Upper: Beam", 4, rowY, 326, 44, 8, False, CLR_NAVY)
+    Set txtUpBeamDownstand = AddLabeledText(pageBeam, "Upper Beam Height (mm):", "txtUpBeamDownstand", rowY, 176, 154, "beam", lblUpDown)
+    rowY = rowY + rowStep + 2
+    Set cboStepMode = AddLabeledCombo(pageBeam, "Stair Steps Drawing:", "cboStepMode", rowY, 176, 154, lblStepMode)
+    rowY = rowY + rowStep + 4
+    Set lblSupportSummary = AddLabel(pageBeam, "lblSupportSummary", "Lower: Beam (Crossed) | Upper: Beam", 4, rowY, 326, 48, 8, False, CLR_NAVY)
     lblSupportSummary.BackStyle = 1
     lblSupportSummary.BackColor = CLR_SUMMARY_BG
     lblSupportSummary.WordWrap = True
 
     ' Tab 2: Reinforcement Detailing (100% UI configuration of all bar schedules, joints & switches)
     Set pageRebar = mpgParams.Pages.Add("pagRebar", "Reinforcement")
-    rowY = 4: rowStep = 22
+    rowY = 4: rowStep = 21
     Set txtCover = AddLabeledText(pageRebar, "Concrete Cover (mm):", "txtCover", rowY, 172, 158, "rebar", lblCover)
     rowY = rowY + rowStep
     Set txtFlightBotBar = AddLabeledText(pageRebar, "Flight Bottom Rebar:", "txtFlightBotBar", rowY, 172, 158, "rebar", lblFlightBotBar)
@@ -421,15 +424,17 @@ Private Sub BuildLayout()
     Set cboLowerJoint = AddLabeledCombo(pageRebar, "Lower Joint Anchorage:", "cboLowerJoint", rowY, 172, 158, lblLowJoint)
     rowY = rowY + rowStep
     Set cboUpperJoint = AddLabeledCombo(pageRebar, "Upper Joint Anchorage:", "cboUpperJoint", rowY, 172, 158, lblUpJoint)
-    rowY = rowY + rowStep + 2
+    rowY = rowY + rowStep + 1
     Set chkUpperLandBars = AddCheck(pageRebar, "chkUpperLandBars", "Upper landing bars", 6, rowY, 160)
     Set chkLowerLandBars = AddCheck(pageRebar, "chkLowerLandBars", "Lower landing bars", 170, rowY, 162)
-    rowY = rowY + 19
+    rowY = rowY + 18
     Set chkUpperLandDots = AddCheck(pageRebar, "chkUpperLandDots", "Upper landing dots", 6, rowY, 160)
     Set chkLowerLandDots = AddCheck(pageRebar, "chkLowerLandDots", "Lower landing dots", 170, rowY, 162)
-    rowY = rowY + 19
+    rowY = rowY + 18
     Set chkEndHooks = AddCheck(pageRebar, "chkEndHooks", "End hooks 30 deg (2d)", 6, rowY, 160)
     Set chkNeckStirrups = AddCheck(pageRebar, "chkNeckStirrups", "R4 neck stirrups + 4d8", 170, rowY, 162)
+    rowY = rowY + 18
+    Set chkFitAnchorToBeam = AddCheck(pageRebar, "chkFitAnchorToBeam", "Fit anchor to beam (>= 50 mm above soffit)", 6, rowY, 326)
 
     ' Tab 3: Display & Plan View Options
     Set pageDisp = mpgParams.Pages.Add("pagDisplay", "Display & Plan")
@@ -446,7 +451,7 @@ Private Sub BuildLayout()
     rowY = rowY + 20
     Set chkElevations = AddCheck(pageDisp, "chkElevations", "Draw elevation marks (Cao do)", 6, rowY, 324)
     rowY = rowY + 20
-    Set chkSectionSymbol = AddCheck(pageDisp, "chkSectionSymbol", "Draw section symbol (Daucat)", 6, rowY, 324)
+    Set chkSectionSymbol = AddCheck(pageDisp, "chkSectionSymbol", "Draw section title & scale", 6, rowY, 324)
     rowY = rowY + 20
     Set chkStepCounts = AddCheck(pageDisp, "chkStepCounts", "Annotate step count x tread", 6, rowY, 324)
     rowY = rowY + 28
@@ -533,11 +538,12 @@ End Sub
 
 Private Sub ApplyLanguage()
     Dim prevUpdating As Boolean, prevTypeIdx As Long
-    Dim prevLowJointIdx As Long, prevUpJointIdx As Long
+    Dim prevLowJointIdx As Long, prevUpJointIdx As Long, prevStepIdx As Long
     prevUpdating = mUpdating
     mUpdating = True
 
-    mForm.Caption = CSA_Tr("TITLE") & "  |  CSA Tools"
+    ' Keep MSForms window title bar pure ASCII so non-Vietnamese Windows locales never render "?".
+    mForm.Caption = "CSA Stair Drawing  |  CSA Tools"
     lblTitle.Caption = CSA_Tr("TITLE")
     lblSubTitle.Caption = CSA_Tr("SUBTITLE")
     lblParamsHdr.Caption = CSA_Tr("HDR_PARAMS")
@@ -577,6 +583,7 @@ Private Sub ApplyLanguage()
     lblUpBeamHdr.Caption = CSA_Tr("HDR_UP_BEAM")
     lblUpBeamW.Caption = CSA_Tr("UP_BEAM_W")
     lblUpDown.Caption = CSA_Tr("UP_DOWN")
+    lblStepMode.Caption = CSA_Tr("STEP_MODE")
 
     lblCover.Caption = CSA_Tr("COVER")
     lblFlightBotBar.Caption = CSA_Tr("FLIGHT_BOT")
@@ -595,6 +602,7 @@ Private Sub ApplyLanguage()
     chkLowerLandDots.Caption = CSA_Tr("OPT_LOW_DOTS")
     chkEndHooks.Caption = CSA_Tr("OPT_HOOKS")
     chkNeckStirrups.Caption = CSA_Tr("OPT_NECK_TIES")
+    chkFitAnchorToBeam.Caption = CSA_Tr("OPT_FIT_ANC")
 
     lblTitleGap.Caption = CSA_Tr("TITLE_GAP")
     lblDotTick.Caption = CSA_Tr("DOT_TICK")
@@ -625,6 +633,14 @@ Private Sub ApplyLanguage()
     cboStairType.AddItem CSA_Tr("TYPE_3F")
     cboStairType.AddItem CSA_Tr("TYPE_1F")
     cboStairType.ListIndex = prevTypeIdx
+
+    prevStepIdx = cboStepMode.ListIndex
+    If prevStepIdx < 0 Then prevStepIdx = StepModeToIndex(gCSAStair.StepDrawMode)
+    cboStepMode.Clear
+    cboStepMode.AddItem CSA_Tr("STEP_NONE")
+    cboStepMode.AddItem CSA_Tr("STEP_RC")
+    cboStepMode.AddItem CSA_Tr("STEP_BRICK")
+    cboStepMode.ListIndex = prevStepIdx
 
     prevLowJointIdx = cboLowerJoint.ListIndex
     If prevLowJointIdx < 0 Then prevLowJointIdx = LowerJointToIndex(gCSAStair.LowerJointMode)
@@ -724,23 +740,31 @@ Private Sub SetSectionZoom(ByVal modeKey As String)
 End Sub
 
 Public Sub OnFieldChanged(ByVal fieldKey As String)
-    Dim v As CSAStairInput, msg As String
-    Dim newL1 As Double, curJ36 As Double, nextJ36 As Double
+    Dim v As CSAStairInput, tmpV As CSAStairInput, msg As String
+    Dim l1Val As Double, lowOutW As Double, lowInW As Double, incVal As Double, lowStVal As Double
+    Dim nextJ36 As Double
     If mUpdating Then Exit Sub
     mActionNotice = ""
     mActionIsError = False
 
-    ' Keep lower inner support beam anchored at the lower flight joint when L1 changes.
-    If fieldKey = "l1" Then
-        If CSA_TryParseDouble(CStr(txtLowerLandingLen.Value), newL1) And _
-           CSA_TryParseDouble(CStr(txtLowBeamClearSpan.Value), curJ36) Then
-            If newL1 > 0# And mLastL1 > 0# Then
-                nextJ36 = curJ36 + (newL1 - mLastL1)
-                If nextJ36 < 0# Then nextJ36 = 0#
+    ' Deterministically anchor the lower inner beam at the flight joint when L1, beams, slab or neck steps change.
+    ' Avoids incremental delta drift when typing multi-digit values (e.g. 1 -> 15 -> 150 -> 1500).
+    If fieldKey = "l1" Or fieldKey = "beam" Or fieldKey = "slab" Or fieldKey = "steps" Then
+        If CSA_TryParseDouble(CStr(txtLowerLandingLen.Value), l1Val) And _
+           CSA_TryParseDouble(CStr(txtLowOuterBeamW.Value), lowOutW) And _
+           CSA_TryParseDouble(CStr(txtLowInnerBeamW.Value), lowInW) And _
+           CSA_TryParseDouble(CStr(txtInclinedSlab.Value), incVal) And _
+           CSA_TryParseDouble(CStr(txtLowerSteps.Value), lowStVal) Then
+            If l1Val > 0# And incVal > 0# And lowOutW >= 0# And lowInW >= 0# And lowStVal >= 0# Then
+                tmpV.LowerLandingLen = l1Val
+                tmpV.LowOuterBeamW = lowOutW
+                tmpV.LowInnerBeamW = lowInW
+                tmpV.InclinedSlab = incVal
+                tmpV.LowerSteps = CLng(lowStVal)
+                nextJ36 = CSA_AutoLowerClearSpan(tmpV)
                 mUpdating = True
                 txtLowBeamClearSpan.Value = FormatTrim(nextJ36)
                 mUpdating = False
-                mLastL1 = newL1
             End If
         End If
     End If
@@ -763,8 +787,8 @@ Public Sub OnFieldChanged(ByVal fieldKey As String)
 
     If fieldKey = "plan" Then
         EnsurePreviewTabFor "PLAN"
-    ElseIf fieldKey = "l1" Or fieldKey = "l2" Or fieldKey = "slab" Or _
-           fieldKey = "beam" Or fieldKey = "rebar" Or fieldKey = "disp" Then
+    ElseIf fieldKey = "l1" Or fieldKey = "l2" Or fieldKey = "l3" Or fieldKey = "slab" Or _
+           fieldKey = "beam" Or fieldKey = "lowclear" Or fieldKey = "rebar" Or fieldKey = "disp" Then
         EnsurePreviewTabFor "SECTION"
     End If
 
@@ -855,7 +879,7 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.DimStyleName = CStr(cboDimStyle.Value)
     v.ScaleText = CStr(cboScale.Value)
 
-    ' Tab 1: Concrete Slabs & Support Beams
+    ' Tab 1: Concrete Slabs, Support Beams & Stair Steps
     v.InclinedSlab = ParseUiDouble(CStr(txtInclinedSlab.Value))
     v.LowerSlab = ParseUiDouble(CStr(txtLowerSlab.Value))
     v.UpperSlab = ParseUiDouble(CStr(txtUpperSlab.Value))
@@ -866,6 +890,7 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.UpInnerBeamW = ParseUiDouble(CStr(txtUpInnerBeamW.Value))
     v.UpOuterBeamW = ParseUiDouble(CStr(txtUpOuterBeamW.Value))
     v.UpBeamDownstand = ParseUiDouble(CStr(txtUpBeamDownstand.Value))
+    v.StepDrawMode = IndexToStepMode(cboStepMode.ListIndex)
 
     ' Tab 2: Rebar
     v.CoverMm = ParseUiDouble(CStr(txtCover.Value))
@@ -887,6 +912,7 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.HasLowerLandingDots = CBool(chkLowerLandDots.Value)
     v.DrawEndHooks = CBool(chkEndHooks.Value)
     v.DrawNeckStirrups = CBool(chkNeckStirrups.Value)
+    v.FitAnchorToBeam = CBool(chkFitAnchorToBeam.Value)
 
     ' Tab 3: Display & Plan View
     v.TitleHeightMm = ParseUiDouble(CStr(txtTitleHeight.Value))
@@ -960,9 +986,8 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtLandingWidth.Value = FormatTrim(v.LandingWidthMm)
     SelectComboValue cboDimStyle, v.DimStyleName
     SelectComboValue cboScale, v.ScaleText
-    mLastL1 = v.LowerLandingLen
 
-    ' Tab 1: Concrete & Beams
+    ' Tab 1: Concrete, Beams & Steps
     txtInclinedSlab.Value = FormatTrim(v.InclinedSlab)
     txtLowerSlab.Value = FormatTrim(v.LowerSlab)
     txtUpperSlab.Value = FormatTrim(v.UpperSlab)
@@ -973,6 +998,7 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtUpInnerBeamW.Value = FormatTrim(v.UpInnerBeamW)
     txtUpOuterBeamW.Value = FormatTrim(v.UpOuterBeamW)
     txtUpBeamDownstand.Value = FormatTrim(v.UpBeamDownstand)
+    cboStepMode.ListIndex = StepModeToIndex(v.StepDrawMode)
     lblSupportSummary.Caption = CSA_SupportLabel(v) & vbCrLf & CSA_Tr("HINT_REBAR_TAB")
 
     ' Tab 2: Rebar
@@ -995,6 +1021,7 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     chkLowerLandDots.Value = v.HasLowerLandingDots
     chkEndHooks.Value = v.DrawEndHooks
     chkNeckStirrups.Value = v.DrawNeckStirrups
+    chkFitAnchorToBeam.Value = v.FitAnchorToBeam
 
     ' Tab 3: Display & Plan View
     txtTitleHeight.Value = FormatTrim(v.TitleHeightMm)
@@ -1074,6 +1101,22 @@ Private Function IndexToStairType(ByVal idx As Long) As String
     End Select
 End Function
 
+Private Function StepModeToIndex(ByVal modeText As String) As Long
+    Select Case UCase$(Trim$(modeText))
+        Case "RC": StepModeToIndex = 1
+        Case "BRICK": StepModeToIndex = 2
+        Case Else: StepModeToIndex = 0
+    End Select
+End Function
+
+Private Function IndexToStepMode(ByVal idx As Long) As String
+    Select Case idx
+        Case 1: IndexToStepMode = "RC"
+        Case 2: IndexToStepMode = "BRICK"
+        Case Else: IndexToStepMode = "NONE"
+    End Select
+End Function
+
 Private Function LowerJointToIndex(ByVal modeText As String) As Long
     If UCase$(Trim$(modeText)) = "BEAMDROP" Then
         LowerJointToIndex = 1
@@ -1134,6 +1177,12 @@ Private Sub cboStairType_Change()
         mUpdating = False
     End If
     EnsurePreviewTabFor "PLAN"
+    RefreshPreview
+End Sub
+
+Private Sub cboStepMode_Change()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
     RefreshPreview
 End Sub
 
@@ -1206,6 +1255,12 @@ Private Sub chkEndHooks_Click()
 End Sub
 
 Private Sub chkNeckStirrups_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
+End Sub
+
+Private Sub chkFitAnchorToBeam_Click()
     If mUpdating Then Exit Sub
     EnsurePreviewTabFor "SECTION"
     RefreshPreview

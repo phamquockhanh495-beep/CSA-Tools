@@ -22,8 +22,10 @@ End Sub
 Public Sub CSA_TestSectionParity()
     Dim v As CSAStairInput, raw(0 To 23) As CSAPt2D, m As CSASectionModel, issue As String
     Dim i As Long, foundFlightStep As Boolean, foundNeckTie As Long, found4d8 As Boolean
+    Dim foundLowTotal As Boolean, foundUpTotal As Boolean
     Dim botPoly As CSASecPoly, topPoly As CSASecPoly, loBotPoly As CSASecPoly, loTopPoly As CSASecPoly
     Dim upBotPoly As CSASecPoly, upTopPoly As CSASecPoly
+    Dim lowOuterEnd As Double, lowInnerLeft As Double, upInnerRight As Double, upOuterLeft As Double
     Dim prevLang As String
 
     prevLang = CSA_CurrentLang()
@@ -32,8 +34,10 @@ Public Sub CSA_TestSectionParity()
 
     ' 1. TH2: BeamDrop + Neck >= 200 mm (auto R4 stirrup + 4d8 even when DrawNeckStirrups=False) +
     '    15 mm parallel flight legs into lower beam + LoBot bends UP into neck/flight +
-    '    unified TH1 upper beam bends + outer beam bent-down anchorage on both ends.
+    '    unified TH1 upper beam bends + outer beam bent-down anchorage on both ends +
+    '    total beam height (500 = 120 slab + 380 drop) + beam hatches + beam-excluded landing dots.
     v = CSA_DefaultInput()
+    v.LowBeamClearSpan = 1700#
     v.LowerJointMode = "BeamDrop"
     v.UpperJointMode = "BeamDrop"
     v.DrawEndHooks = True
@@ -49,19 +53,44 @@ Public Sub CSA_TestSectionParity()
     RequireClose raw(13).Y, 1904.3626, 0.001, "STT 14 Y"
     RequireClose raw(14).X, 2150#, 0.001, "STT 15 X"
     RequireClose raw(14).Y, 262.2198, 0.001, "STT 15 Y"
+    RequireClose raw(22).Y, -500#, 0.001, "Total lower beam height 500 = 120 slab + 380 drop"
+    RequireClose raw(6).Y, 1700#, 0.001, "Total upper beam height 500 = 120 slab + 380 drop"
 
     CSA_BuildSectionModel v, m
 
-    ' 1a. Exact 16 dimensions (overall_width + 15 concrete details) & step override text
-    RequireSec m.dimCount = 16, "Expected 16 dimensions, got " & CStr(m.dimCount)
+    ' 1a. Exact 18 dimensions (overall_width + 15 concrete details + 2 total beam heights) & zero REBAR DRAFT notes
+    RequireSec m.dimCount = 18, "Expected 18 dimensions, got " & CStr(m.dimCount)
     For i = 0 To m.dimCount - 1
         If m.dims(i).specName = "flight_run" And m.dims(i).overrideText = "12 x 250.00 = <>" Then
             foundFlightStep = True
         End If
+        If m.dims(i).specName = "lower_beam_total" Then foundLowTotal = True
+        If m.dims(i).specName = "upper_beam_total" Then foundUpTotal = True
     Next i
     RequireSec foundFlightStep, "Missing flight_run step override text '12 x 250.00 = <>'."
+    RequireSec foundLowTotal And foundUpTotal, "Missing total beam height dimensions."
+    RequireSec m.textCount = 0, "Redundant REBAR DRAFT / footer texts must be removed."
+    RequireSec m.caption.scaleText = "1/25", "Expected formatted section scale '1/25'."
+    RequireSec m.beamHatchCount = 4, "Expected 4 beam concrete hatches on 05-CSA-Hatch, got " & CStr(m.beamHatchCount)
+    RequireClose m.hatchScale, 12.5, 0.001, "Expected hatch scale = 25 / 2 = 12.5"
     RequireSec m.levelCount = 2, "Expected 2 elevation guides."
     RequireSec m.levels(0).elevText = "+0.050" And m.levels(1).elevText = "+2.250", "Elevation text mismatch."
+
+    ' 1a2. Landing dot rebar must stay strictly OUTSIDE lower & upper beam zones
+    lowOuterEnd = v.LowOuterBeamW
+    lowInnerLeft = v.LowOuterBeamW + v.LowBeamClearSpan
+    upInnerRight = v.LowerLandingLen + v.FlightRunLen + v.UpInnerBeamW
+    upOuterLeft = v.LowerLandingLen + v.FlightRunLen + v.UpperLandingLen - v.UpOuterBeamW
+    For i = 0 To m.dotCount - 1
+        If m.dots(i).cy < 0# And m.dots(i).cy > -v.LowerSlab Then
+            RequireSec m.dots(i).cx > lowOuterEnd And m.dots(i).cx < lowInnerLeft, _
+                       "Lower landing dot fell inside beam zone at X=" & Format$(m.dots(i).cx, "0.0")
+        End If
+        If m.dots(i).cy > v.FloorHeight - v.UpperSlab And m.dots(i).cy < v.FloorHeight Then
+            RequireSec m.dots(i).cx > upInnerRight And m.dots(i).cx < upOuterLeft, _
+                       "Upper landing dot fell inside beam zone at X=" & Format$(m.dots(i).cx, "0.0")
+        End If
+    Next i
 
     ' 1b. TH2 flight bars (poly 1=FlBot, 2=FlTop): 15 mm horizontal separation at lower beam (2015 vs 2030)
     '     and FlBot upper beam up-right bend (5185 -> 2115 -> 5545)
@@ -123,12 +152,14 @@ Public Sub CSA_TestSectionParity()
     RequireClose m.callouts(1).targetY, 1440.6276, 0.02, "Flight top callout target Y"
     RequireSec m.callouts(1).isRight = False, "Flight top label must sit on LEFT."
 
-    ' 2. Shallow 200 mm lower beam (no neck) with BeamDrop & 30d must FAIL preflight without shortening anchor!
+    ' 2. Shallow 320 mm total lower beam (120 slab + 200 drop, no neck) with strict 30d BeamDrop must FAIL preflight,
+    '    then PASS when FitAnchorToBeam=True with bar tip >= 50 mm above beam soffit (-320 + 50 = -270).
     v = CSA_DefaultInput()
-    v.LowerSteps = 0: v.LowerJointMode = "BeamDrop": v.UpperJointMode = "BeamDrop": v.DrawEndHooks = True
-    v.LowBeamDownstand = 200#
+    v.LowerSteps = 0: v.LowBeamClearSpan = CSA_AutoLowerClearSpan(v)
+    v.LowerJointMode = "BeamDrop": v.UpperJointMode = "BeamDrop": v.DrawEndHooks = True
+    v.LowBeamDownstand = 320#
     RequireSec CSA_ValidateConcreteDetails(v, issue), "Shallow beam concrete details failed: " & issue
-    RequireSec Not CSA_ValidateRebarPreflight(v, issue), "30d BeamDrop on shallow 200mm beam (no neck) must fail preflight."
+    RequireSec Not CSA_ValidateRebarPreflight(v, issue), "Strict 30d BeamDrop on shallow 320mm beam must fail preflight."
     RequireSec InStr(1, issue, "not shortened", vbTextCompare) > 0, "Expected no-shortening diagnostic."
 
     ' 2b. Verify Vietnamese localization for validation errors & support summary
@@ -138,11 +169,20 @@ Public Sub CSA_TestSectionParity()
     RequireSec InStr(1, issue, CSA_Tr("ERR_SIDE_LOW"), vbTextCompare) > 0, "Expected VI localized preflight error."
     CSA_SetLanguage CSA_LANG_EN
 
-    ' 3. TH1: Crossed lower beam + Upper support beam + Both outer beams bent down (Images 1 & 2)
+    ' 2c. FitAnchorToBeam = True passes on shallow 320 mm beam and stops >= 50 mm above beam bottom (-270)
+    v.FitAnchorToBeam = True
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "FitAnchorToBeam should pass on shallow 320mm beam: " & issue
+    CSA_BuildSectionModel v, m
+    botPoly = m.polys(1)
+    loTopPoly = m.polys(4)
+    RequireSec botPoly.ys(1) >= -270.01, "FitAnchorToBeam FlBot tip must stay >= 50mm above beam soffit (-270)."
+    RequireSec loTopPoly.ys(0) >= -270.01, "FitAnchorToBeam LoTop tip must stay >= 50mm above beam soffit (-270)."
+
+    ' 3. TH1: Crossed lower beam + Upper support beam + Both outer beams bent down (total heights 350 & 650)
     v = CSA_DefaultInput()
     v.LowerSteps = 0: v.LowerSlab = 150#: v.InclinedSlab = 150#: v.UpperSlab = 150#
-    v.LowBeamClearSpan = 1600#: v.LowInnerBeamW = 200#: v.LowBeamDownstand = 200#
-    v.UpInnerBeamW = 200#: v.UpBeamDownstand = 500#
+    v.LowBeamClearSpan = 1600#: v.LowInnerBeamW = 200#: v.LowBeamDownstand = 350#
+    v.UpInnerBeamW = 200#: v.UpBeamDownstand = 650#
     v.LowerJointMode = "Crossed": v.UpperJointMode = "Auto": v.DrawEndHooks = False
     RequireSec CSA_SupportLabel(v) = "Lower: Beam (Crossed) | Upper: Beam", "TH1 label mismatch."
     RequireSec CSA_ValidateSectionPreflight(v, issue), "TH1 preflight failed: " & issue
@@ -165,8 +205,8 @@ Public Sub CSA_TestSectionParity()
     RequireClose upTopPoly.ys(0), 1819#, 0.02, "TH1 UpTop upper outer beam bent-down Y"
     RequireClose upBotPoly.ys(0), 1829#, 0.02, "TH1 UpBot upper outer beam bent-down Y"
 
-    ' 4. TH3: Upper stepped neck + 100 mm upper outer beam (Image 6)
-    v.UpperLandingLen = 1200#: v.UpInnerBeamW = 0#: v.UpBeamDownstand = 100#
+    ' 4. TH3: Upper stepped neck + 250 mm total upper outer beam (150 slab + 100 drop)
+    v.UpperLandingLen = 1200#: v.UpInnerBeamW = 0#: v.UpBeamDownstand = 250#
     v.UpperJointMode = "SteppedNeck"
     RequireSec CSA_SupportLabel(v) = "Lower: Beam (Crossed) | Upper: Stepped neck", "TH3 label mismatch."
     RequireSec CSA_ValidateSectionPreflight(v, issue), "TH3 preflight failed: " & issue
@@ -180,8 +220,8 @@ Public Sub CSA_TestSectionParity()
     RequireClose upTopPoly.xs(2), 5015#, 0.02, "TH3 UpTop stepped neck riser leg X"
     RequireClose upTopPoly.ys(3), 1936.3794, 0.02, "TH3 UpTop stepped neck mid-waist knee Y"
     RequireClose upTopPoly.xs(4), 4835.7381, 0.02, "TH3 UpTop stepped neck diagonal tip X"
-    RequireClose upTopPoly.ys(0), 1980#, 0.02, "TH3 UpTop 100mm outer beam bent-down Y"
-    RequireClose upBotPoly.ys(0), 1990#, 0.02, "TH3 UpBot 100mm outer beam bent-down Y"
+    RequireClose upTopPoly.ys(0), 1980#, 0.02, "TH3 UpTop 250mm outer beam bent-down Y"
+    RequireClose upBotPoly.ys(0), 1990#, 0.02, "TH3 UpBot 250mm outer beam bent-down Y"
 
     ' 5. TH4: Upper flush joint ("Co thang khong giat, noi vao chieu nghi")
     v.UpperJointMode = "Flush"
@@ -196,9 +236,28 @@ Public Sub CSA_TestSectionParity()
     RequireClose upTopPoly.xs(2), 5015#, 0.02, "Flush upper landing top bends down at riser cover face"
     RequireSec upTopPoly.xs(upTopPoly.ptCount - 1) < 4950#, "Flush upper landing top must anchor diagonally into flight."
 
-    ' 6. Optional R4 neck ties + 4%%C8 still activate cleanly for both necks on beam-free stair
+    ' 6. Beamless lower miter joint (LowInnerBeamW=0, LowerSteps=0): soffit meets inclined slab directly with zero stub
     v = CSA_DefaultInput()
-    v.LowInnerBeamW = 0#: v.LowBeamClearSpan = 1800#
+    v.LowerSteps = 0: v.LowInnerBeamW = 0#: v.LowBeamClearSpan = CSA_AutoLowerClearSpan(v)
+    RequireSec CSA_ComputeSection24Points(v, 0#, 0#, raw, issue), "Beamless miter failed: " & issue
+    RequireClose raw(14).Y, -v.LowerSlab, 0.001, "Beamless miter STT 15 Y must equal -LowerSlab"
+    RequireClose raw(15).X, raw(14).X, 0.001, "Beamless miter STT 16 must coincide with STT 15"
+    RequireClose raw(19).X, raw(14).X, 0.001, "Beamless miter STT 20 must coincide with STT 15"
+
+    ' 7. Stair steps drawing modes: RC (21-CSA-BD) and BRICK (05-CSA-Hatch)
+    v = CSA_DefaultInput()
+    v.StepDrawMode = "RC"
+    CSA_BuildSectionModel v, m
+    RequireSec m.stepHatchCount = 0, "RC steps should not create brick hatch."
+    RequireSec m.polys(m.polyCount - 1).layerName = CSA_LAYER_CONCRETE, "RC steps must use 21-CSA-BD."
+    v.StepDrawMode = "BRICK"
+    CSA_BuildSectionModel v, m
+    RequireSec m.stepHatchCount = 1, "BRICK steps must create 1 hatch polygon on 05-CSA-Hatch."
+    RequireSec m.stepHatches(0).layerName = CSA_LAYER_HATCH, "BRICK steps must use 05-CSA-Hatch."
+
+    ' 8. Optional R4 neck ties + 4%%C8 still activate cleanly for both necks on beam-free stair
+    v = CSA_DefaultInput()
+    v.LowInnerBeamW = 0#: v.LowBeamClearSpan = CSA_AutoLowerClearSpan(v)
     v.UpInnerBeamW = 0#: v.UpperJointMode = "Flush"
     v.DrawNeckStirrups = True
     RequireSec CSA_ValidateSectionPreflight(v, issue), "No-beam R4 neck ties preflight failed: " & issue
@@ -219,10 +278,9 @@ Public Sub CSA_TestSectionParity()
 
     CSA_SetLanguage prevLang
     MsgBox "100% UI Section & Joint Detailing parity tests PASSED!" & vbCrLf & _
-           "- TH1: Upper beam (UpTop diag + FlBot up-right) & outer beams bent down verified" & vbCrLf & _
-           "- TH2: Auto R4 neck >= 200mm + 15mm BeamDrop legs + LoBot up-bend verified" & vbCrLf & _
-           "- TH3: Upper stepped neck + 100mm outer beam bent down verified" & vbCrLf & _
-           "- Bilingual EN/VI diagnostics, Flush upper joint & shallow-beam guard verified", _
+           "- Total beam height (slab + drop), dashed concrete beam hatch & beam-excluded landing dots verified" & vbCrLf & _
+           "- FitAnchorToBeam (>= 50 mm soffit clear), beamless miter joint & RC/BRICK steps verified" & vbCrLf & _
+           "- TH1/TH2/TH3/TH4 joints, bilingual EN/VI diagnostics & MText caption verified", _
            vbInformation, "CSA Section Parity Test"
     Exit Sub
 

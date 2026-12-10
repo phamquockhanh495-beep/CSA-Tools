@@ -9,7 +9,7 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
     Dim m As CSAPlanModel
     Dim doc As Object, space As Object
     Dim i As Long, targetLayer As String, allowCreate As Boolean
-    Dim hasDaucat As Boolean, hasDimStyle As Boolean
+    Dim hasDaucat As Boolean, hasDimStyle As Boolean, arialStyle As String
 
     If Not CSA_HostReady() Then Exit Sub
     Set doc = CSA_CadDocument()
@@ -26,6 +26,7 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
 
     hasDaucat = BlockExists(doc, "Daucat")
     hasDimStyle = DimStyleExists(doc, v.DimStyleName)
+    arialStyle = CSA_ResolveArialStyle(doc)
 
     ' 1. Closed rectangles (outlines & supports)
     For i = 0 To m.rectCount - 1
@@ -51,11 +52,15 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
         DrawCutSymbolEntity space, m.cutSyms(i), targetLayer, isPreview, hasDaucat
     Next i
 
-    ' 5. Texts (UP/DN, Plan title)
+    ' 5. Texts (UP/DN labels) + centered underlined MText Plan title & scale
     For i = 0 To m.textCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.texts(i).layerName)
         DrawTextEntity space, m.texts(i), targetLayer, isPreview
     Next i
+    If m.hasTitle Then
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.titleLayer)
+        DrawPlanTitleMText space, m, targetLayer, isPreview, arialStyle
+    End If
 
     ' 6. Dimensions (native AddDimRotated using selected DimStyle)
     For i = 0 To m.dimCount - 1
@@ -79,6 +84,9 @@ Private Sub PrepareFinalPlanLayers(ByRef m As CSAPlanModel, ByVal allowCreate As
     For i = 0 To m.textCount - 1
         CSA_EnsureLayer m.texts(i).layerName, CSA_DefaultLayerColor(m.texts(i).layerName), allowCreate
     Next i
+    If m.hasTitle Then
+        CSA_EnsureLayer m.titleLayer, CSA_DefaultLayerColor(m.titleLayer), allowCreate
+    End If
     For i = 0 To m.cutSymCount - 1
         CSA_EnsureLayer m.cutSyms(i).layerName, CSA_DefaultLayerColor(m.cutSyms(i).layerName), allowCreate
     Next i
@@ -125,6 +133,24 @@ Private Sub DrawTextEntity(ByVal space As Object, ByRef t As CSAPlanText, _
         On Error GoTo 0
     End If
     ApplyByLayer ent, layerName, isPreview
+End Sub
+
+Private Sub DrawPlanTitleMText(ByVal space As Object, ByRef m As CSAPlanModel, _
+                               ByVal layerName As String, ByVal isPreview As Boolean, _
+                               ByVal arialStyle As String)
+    Dim ent As Object, pt As Variant, mtxtStr As String
+    pt = CSA_Point3D(m.titleX, m.titleY, 0#)
+    mtxtStr = "\L" & m.titleText & "\l\P\H0.75x;" & m.titleScaleText
+    Set ent = space.AddMText(pt, 0#, mtxtStr)
+    On Error Resume Next
+    ent.AttachmentPoint = 2 ' acAttachmentPointTopCenter
+    ent.InsertionPoint = pt
+    ent.Height = m.titleHeight
+    If Len(arialStyle) > 0 Then ent.StyleName = arialStyle
+    Err.Clear
+    On Error GoTo 0
+    ApplyByLayer ent, layerName, isPreview
+    ent.Update
 End Sub
 
 Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSym, _

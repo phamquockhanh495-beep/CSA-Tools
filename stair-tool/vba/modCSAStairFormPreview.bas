@@ -19,6 +19,7 @@ Private Const CLR_TIE As Long = &HD200D2        ' Neck stirrup magenta (19-CSA-T
 Private Const CLR_DIM As Long = &H99551B        ' Dimension & Leader blue (04-CSA-Dim)
 Private Const CLR_TEXT As Long = &H403020       ' Dark charcoal text
 Private Const CLR_GUIDE As Long = &HC0B4A8      ' Elevation guide grey
+Private Const CLR_HATCH As Long = &H9A8C80      ' Concrete/brick hatch grey (05-CSA-Hatch)
 
 Public Function CSA_RenderStairIconBitmap(ByVal widthPx As Long, ByVal heightPx As Long) As Object
     Dim canvas As CSA_GdiCanvas
@@ -293,7 +294,39 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
         End If
     Next i
 
-    ' 2. Polylines (concrete outline + longitudinal rebar + magenta 19-CSA-Tie neck stirrups)
+    ' 1b. Beam dashed rectangles & subtle concrete hatch (05-CSA-Hatch)
+    For i = 0 To m.beamHatchCount - 1
+        wx1 = ox + m.beamHatches(i).x1 * sc
+        wx2 = ox + m.beamHatches(i).x2 * sc
+        wy1 = oy - m.beamHatches(i).y2 * sc
+        wy2 = oy - m.beamHatches(i).y1 * sc
+        DrawClippedLine canvas, wx1, wy1, wx2, wy1, cL, cT, cR, cB, CLR_HATCH, 1, CSA_PEN_DASH
+        DrawClippedLine canvas, wx2, wy1, wx2, wy2, cL, cT, cR, cB, CLR_HATCH, 1, CSA_PEN_DASH
+        DrawClippedLine canvas, wx2, wy2, wx1, wy2, cL, cT, cR, cB, CLR_HATCH, 1, CSA_PEN_DASH
+        DrawClippedLine canvas, wx1, wy2, wx1, wy1, cL, cT, cR, cB, CLR_HATCH, 1, CSA_PEN_DASH
+        If (wx2 - wx1) >= 6# And (wy2 - wy1) >= 6# Then
+            DrawClippedLine canvas, wx1 + 2#, wy1 + (wy2 - wy1) * 0.35, wx1 + (wx2 - wx1) * 0.65, wy1 + 2#, cL, cT, cR, cB, CLR_HATCH, 1
+            DrawClippedLine canvas, wx1 + 2#, wy2 - 2#, wx2 - 2#, wy1 + (wy2 - wy1) * 0.35, cL, cT, cR, cB, CLR_HATCH, 1
+            DrawClippedLine canvas, wx1 + (wx2 - wx1) * 0.35, wy2 - 2#, wx2 - 2#, wy1 + (wy2 - wy1) * 0.72, cL, cT, cR, cB, CLR_HATCH, 1
+        End If
+    Next i
+
+    ' 1c. Brick masonry steps (05-CSA-Hatch)
+    For i = 0 To m.stepHatchCount - 1
+        For k = 0 To m.stepHatches(i).ptCount - 2
+            wx1 = ox + m.stepHatches(i).xs(k) * sc: wy1 = oy - m.stepHatches(i).ys(k) * sc
+            wx2 = ox + m.stepHatches(i).xs(k + 1) * sc: wy2 = oy - m.stepHatches(i).ys(k + 1) * sc
+            DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_HATCH, 1
+        Next k
+        If m.stepHatches(i).closed And m.stepHatches(i).ptCount >= 3 Then
+            k = m.stepHatches(i).ptCount - 1
+            wx1 = ox + m.stepHatches(i).xs(k) * sc: wy1 = oy - m.stepHatches(i).ys(k) * sc
+            wx2 = ox + m.stepHatches(i).xs(0) * sc: wy2 = oy - m.stepHatches(i).ys(0) * sc
+            DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_HATCH, 1
+        End If
+    Next i
+
+    ' 2. Polylines (concrete outline + RC steps + longitudinal rebar + magenta 19-CSA-Tie neck stirrups)
     For i = 0 To m.polyCount - 1
         If m.polys(i).layerName = CSA_LAYER_TIE Then
             colr = CLR_TIE: penW = 2
@@ -361,30 +394,31 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
         End If
     Next i
 
-    ' 5. Live dimensions & support / preflight footer in Fit mode
-    If modeU = "FIT" And v.DrawDimensions Then
-        If v.DrawConcreteDetails And Not compact Then
+    ' 5. Live UI length parameter annotations (L1, L2, L3, H, total L) in Fit mode
+    If modeU = "FIT" Then
+        If Not compact Then
             y1 = CLng(oy - m.maxY * sc) - 10
             If y1 < vTop + 34 Then y1 = vTop + 34
-            DrawDimH canvas, CLng(ox + rawCheck(0).X * sc), CLng(ox + rawCheck(1).X * sc), y1, Format$(v.LowerLandingLen, "0")
-            If v.DrawStepCounts Then
-                stepLabel = CStr(v.FlightSteps) & "x" & Replace(Format$(v.FlightRunLen / CDbl(v.FlightSteps), "0.#"), ",", ".")
+            DrawDimH canvas, CLng(ox + rawCheck(0).X * sc), CLng(ox + rawCheck(1).X * sc), y1, _
+                     "L1=" & Format$(v.LowerLandingLen, "0")
+            If v.DrawStepCounts And v.FlightSteps > 0 Then
+                stepLabel = "L2=" & Format$(v.FlightRunLen, "0") & " (" & CStr(v.FlightSteps) & "x" & _
+                            Replace(Format$(v.FlightRunLen / CDbl(v.FlightSteps), "0.#"), ",", ".") & ")"
             Else
-                stepLabel = Format$(v.FlightRunLen, "0")
+                stepLabel = "L2=" & Format$(v.FlightRunLen, "0")
             End If
             DrawDimH canvas, CLng(ox + rawCheck(1).X * sc), CLng(ox + rawCheck(3).X * sc), y1, stepLabel
-            DrawDimH canvas, CLng(ox + rawCheck(3).X * sc), CLng(ox + rawCheck(5).X * sc), y1, Format$(v.UpperLandingLen, "0")
+            DrawDimH canvas, CLng(ox + rawCheck(3).X * sc), CLng(ox + rawCheck(5).X * sc), y1, _
+                     "L3=" & Format$(v.UpperLandingLen, "0")
         End If
-        If v.DrawOverallWidth Then
-            stepLabel = Format$(fullSpanX, "0") & " mm"
-            If v.DrawStepCounts And (compact Or Not v.DrawConcreteDetails) Then
-                stepLabel = stepLabel & " (" & CStr(v.FlightSteps) & " x " & _
-                            Replace(Format$(v.FlightRunLen / CDbl(v.FlightSteps), "0.##"), ",", ".") & ")"
-            End If
-            DrawDimH canvas, CLng(ox + m.minX * sc), CLng(ox + m.maxX * sc), vTop + vHeight - IIf(compact, 16, 22), stepLabel
+        stepLabel = "L=" & Format$(fullSpanX, "0") & " mm"
+        If v.DrawStepCounts And compact And v.FlightSteps > 0 Then
+            stepLabel = stepLabel & " (" & CStr(v.FlightSteps) & "x" & _
+                        Replace(Format$(v.FlightRunLen / CDbl(v.FlightSteps), "0.#"), ",", ".") & ")"
         End If
+        DrawDimH canvas, CLng(ox + m.minX * sc), CLng(ox + m.maxX * sc), vTop + vHeight - IIf(compact, 16, 22), stepLabel
         DrawDimV canvas, CLng(ox + m.maxX * sc) + 14, CLng(oy - v.FloorHeight * sc), CLng(oy), _
-                 Format$(v.FloorHeight, "0")
+                 "H=" & Format$(v.FloorHeight, "0")
     End If
 
     If Not preflightOk Then
@@ -393,7 +427,10 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
         CSA_CanvasText canvas, vLeft + vWidth \ 2, vTop + vHeight - 13, badge, CLR_REBAR, 9, True, CSA_ALIGN_CENTER
     ElseIf Not compact Then
         badge = CSA_SupportLabel(vPrev)
-        If v.DrawSectionSymbol Then badge = badge & "  |  MAT CAT " & mark
+        If v.DrawSectionSymbol Then
+            badge = badge & "  |  " & CSA_Tr("CAD_TITLE_SEC") & mark & _
+                    " (" & CSA_Tr("CAD_SCALE_PREFIX") & CSA_FormatScaleSlash(v.ScaleText) & ")"
+        End If
         CSA_CanvasText canvas, vLeft + vWidth \ 2, vTop + vHeight - 13, badge, CLR_TITLE, 9, False, CSA_ALIGN_CENTER
     End If
 End Sub

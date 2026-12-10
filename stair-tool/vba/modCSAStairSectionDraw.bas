@@ -35,9 +35,9 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     Dim m As CSASectionModel
     Dim doc As Object, space As Object, created As Collection
     Dim i As Long, targetLayer As String, allowCreate As Boolean
-    Dim hasCaoDo As Boolean, hasDaucat As Boolean, hasBarNote As Boolean
+    Dim hasCaoDo As Boolean, hasBarNote As Boolean
     Dim hasDotBlock As Boolean, hasDimStyle As Boolean
-    Dim arialStyle As String, appTag As String
+    Dim arialStyle As String, dashedLt As String, appTag As String
     Dim dimTextH As Double, firstDim As Object, dObj As Object
     Dim obs() As CSASecObstacle, obsCount As Long, obsCap As Long
     Dim undoStarted As Boolean, stage As String
@@ -68,11 +68,11 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     EnsureRegisteredApp doc, appTag
 
     hasCaoDo = SecBlockExists(doc, "Cao do")
-    hasDaucat = SecBlockExists(doc, "Daucat")
     hasBarNote = SecBlockExists(doc, "CSA_Sohieu-KCthep")
     hasDotBlock = SecBlockExists(doc, CSA_BLOCK_DOT)
     hasDimStyle = SecDimStyleExists(doc, v.DimStyleName)
     arialStyle = CSA_ResolveArialStyle(doc)
+    dashedLt = ResolveDashedLinetype(doc)
 
     doc.StartUndoMark
     undoStarted = True
@@ -86,10 +86,21 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
         End If
     Next i
 
-    ' 2. Caption (GetBoundingBox-centered Title + MAT CAT + Daucat 0.01)
-    stage = "Caption: title and Daucat"
+    ' 1b. Beam dashed rectangles & concrete hatch (05-CSA-Hatch, pattern scale = scale / 2)
+    stage = "Concrete: beam hatches & brick steps"
+    For i = 0 To m.beamHatchCount - 1
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.beamHatches(i).layerName)
+        DrawSecBeamHatch space, m.beamHatches(i), targetLayer, dashedLt, appTag, created
+    Next i
+    For i = 0 To m.stepHatchCount - 1
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.stepHatches(i).layerName)
+        DrawSecStepHatch space, m.stepHatches(i), targetLayer, m.hatchScale, appTag, created
+    Next i
+
+    ' 2. Centered MText section title + scale (underlined title over TL: 1/xx)
+    stage = "Caption: section MText title"
     If m.caption.enabled Then
-        DrawSecCaption space, doc, m.caption, isPreview, hasDaucat, arialStyle, appTag, created
+        DrawSecCaption space, doc, m.caption, isPreview, arialStyle, appTag, created
     End If
 
     ' 3. Native AutoCAD dimensions (suppressed ext lines) + 200mm short feet + hatch lines
@@ -148,8 +159,8 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
                        dimTextH, dotSize, tickSize, appTag, created, obs, obsCount, obsCap
     Next i
 
-    ' 9. Footer / auxiliary texts (Arial style, scaled to DimStyle text height for draft notes)
-    stage = "Section: footer notes"
+    ' 9. Auxiliary texts (if any)
+    stage = "Section: auxiliary notes"
     draftIdx = 0
     For i = 0 To m.textCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.texts(i).layerName)
@@ -194,6 +205,12 @@ Private Sub PrepareFinalSectionLayers(ByRef m As CSASectionModel, ByVal allowCre
     For i = 0 To m.polyCount - 1
         CSA_EnsureLayer m.polys(i).layerName, CSA_DefaultLayerColor(m.polys(i).layerName), allowCreate
     Next i
+    For i = 0 To m.beamHatchCount - 1
+        CSA_EnsureLayer m.beamHatches(i).layerName, CSA_DefaultLayerColor(m.beamHatches(i).layerName), allowCreate
+    Next i
+    For i = 0 To m.stepHatchCount - 1
+        CSA_EnsureLayer m.stepHatches(i).layerName, CSA_DefaultLayerColor(m.stepHatches(i).layerName), allowCreate
+    Next i
     For i = 0 To m.lineCount - 1
         CSA_EnsureLayer m.lines(i).layerName, CSA_DefaultLayerColor(m.lines(i).layerName), allowCreate
     Next i
@@ -213,9 +230,6 @@ Private Sub PrepareFinalSectionLayers(ByRef m As CSASectionModel, ByVal allowCre
     For i = 0 To m.textCount - 1
         CSA_EnsureLayer m.texts(i).layerName, CSA_DefaultLayerColor(m.texts(i).layerName), allowCreate
     Next i
-    If m.caption.enabled And m.caption.showSymbol Then
-        CSA_EnsureLayer CSA_LAYER_SYMBOL, CSA_DefaultLayerColor(CSA_LAYER_SYMBOL), allowCreate
-    End If
     For i = 0 To m.dimCount - 1
         CSA_EnsureLayer m.dims(i).layerName, CSA_DefaultLayerColor(m.dims(i).layerName), allowCreate
     Next i
@@ -265,6 +279,114 @@ Private Sub DrawSecPoly(ByVal space As Object, ByRef p As CSASecPoly, _
         End If
     Next i
     TrackEntity ent, layerName, appTag, created
+End Sub
+
+Private Function LinetypeExists(ByVal doc As Object, ByVal ltName As String) As Boolean
+    Dim ltObj As Object
+    On Error Resume Next
+    Set ltObj = doc.Linetypes.Item(ltName)
+    LinetypeExists = Not (ltObj Is Nothing)
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+Private Function TryLoadLinetype(ByVal doc As Object, ByVal ltName As String, ByVal linFile As String) As Boolean
+    On Error Resume Next
+    doc.Linetypes.Load ltName, linFile
+    Err.Clear
+    On Error GoTo 0
+    TryLoadLinetype = LinetypeExists(doc, ltName)
+End Function
+
+Private Function ResolveDashedLinetype(ByVal doc As Object) As String
+    Dim candidates As Variant, files As Variant, c As Variant, f As Variant
+    candidates = Array("DASHED", "DASHEDX2", "DASHED2")
+    For Each c In candidates
+        If LinetypeExists(doc, CStr(c)) Then
+            ResolveDashedLinetype = CStr(c)
+            Exit Function
+        End If
+    Next c
+    files = Array("acadiso.lin", "acad.lin")
+    For Each c In candidates
+        For Each f In files
+            If TryLoadLinetype(doc, CStr(c), CStr(f)) Then
+                ResolveDashedLinetype = CStr(c)
+                Exit Function
+            End If
+        Next f
+    Next c
+    ResolveDashedLinetype = "ByLayer"
+End Function
+
+Private Sub TryCreateClosedHatch(ByVal space As Object, ByVal boundEnt As Object, _
+                                 ByVal primaryPat As String, ByVal fallbackPat As String, _
+                                 ByVal patScale As Double, ByVal layerName As String, _
+                                 ByVal appTag As String, ByVal created As Collection)
+    Dim hatchObj As Object, outerLoop(0 To 0) As Object
+    Dim useScale As Double, patName As String, attempt As Long
+    If boundEnt Is Nothing Then Exit Sub
+    useScale = IIf(patScale > 0.01, patScale, 12.5)
+    Set outerLoop(0) = boundEnt
+
+    For attempt = 1 To 2
+        patName = IIf(attempt = 1, primaryPat, fallbackPat)
+        If Len(patName) = 0 Then Exit For
+        Set hatchObj = Nothing
+        On Error Resume Next
+        Err.Clear
+        Set hatchObj = space.AddHatch(0, patName, True)
+        If Err.Number = 0 And Not hatchObj Is Nothing Then
+            hatchObj.PatternScale = useScale
+            hatchObj.AppendOuterLoop outerLoop
+            hatchObj.Evaluate
+            If Err.Number = 0 Then
+                On Error GoTo 0
+                TrackEntity hatchObj, layerName, appTag, created
+                Exit Sub
+            End If
+            hatchObj.Delete
+        End If
+        Err.Clear
+        On Error GoTo 0
+    Next attempt
+End Sub
+
+Private Sub DrawSecBeamHatch(ByVal space As Object, ByRef bh As CSASecBeamHatch, _
+                             ByVal layerName As String, ByVal dashedLt As String, _
+                             ByVal appTag As String, ByVal created As Collection)
+    Dim coords(0 To 7) As Double, rectEnt As Object
+    If Abs(bh.x2 - bh.x1) < 1# Or Abs(bh.y2 - bh.y1) < 1# Then Exit Sub
+    coords(0) = bh.x1: coords(1) = bh.y1
+    coords(2) = bh.x2: coords(3) = bh.y1
+    coords(4) = bh.x2: coords(5) = bh.y2
+    coords(6) = bh.x1: coords(7) = bh.y2
+    Set rectEnt = space.AddLightWeightPolyline(coords)
+    rectEnt.Closed = True
+    TrackEntity rectEnt, layerName, appTag, created
+    If Len(dashedLt) > 0 And StrComp(dashedLt, "ByLayer", vbTextCompare) <> 0 Then
+        On Error Resume Next
+        rectEnt.Linetype = dashedLt
+        Err.Clear
+        On Error GoTo 0
+    End If
+    TryCreateClosedHatch space, rectEnt, "AR-CONC", "ANSI31", bh.hatchScale, layerName, appTag, created
+End Sub
+
+Private Sub DrawSecStepHatch(ByVal space As Object, ByRef p As CSASecPoly, _
+                             ByVal layerName As String, ByVal hatchScale As Double, _
+                             ByVal appTag As String, ByVal created As Collection)
+    Dim coords() As Double, i As Long, boundEnt As Object
+    If p.ptCount < 3 Then Exit Sub
+    ReDim coords(0 To p.ptCount * 2 - 1)
+    For i = 0 To p.ptCount - 1
+        coords(i * 2) = p.xs(i)
+        coords(i * 2 + 1) = p.ys(i)
+    Next i
+    Set boundEnt = space.AddLightWeightPolyline(coords)
+    boundEnt.Closed = True
+    TrackEntity boundEnt, layerName, appTag, created
+    TryCreateClosedHatch space, boundEnt, "ANSI31", "", hatchScale, layerName, appTag, created
 End Sub
 
 Private Sub DrawSecLine(ByVal space As Object, ByRef seg As CSASecLine, _
@@ -388,57 +510,42 @@ Private Sub DrawSecLevel(ByVal space As Object, ByVal doc As Object, ByRef lv As
 End Sub
 
 Private Sub DrawSecCaption(ByVal space As Object, ByVal doc As Object, ByRef cap As CSASecCaption, _
-                           ByVal isPreview As Boolean, ByVal hasDaucat As Boolean, _
-                           ByVal arialStyle As String, ByVal appTag As String, _
-                           ByVal created As Collection)
-    ' Exact port of csad:caption: Title centered by GetBoundingBox, followed by
-    ' "MAT CAT" (0.7*titleH) + Daucat (0.01) centered together with 0.5*titleH spacing.
+                           ByVal isPreview As Boolean, ByVal arialStyle As String, _
+                           ByVal appTag As String, ByVal created As Collection)
+    ' Underlined section title with scale line below using native AutoCAD MText:
+    '   MAT CAT 1-1 / SECTION 1-1 (underlined)
+    '   TL: 1/25 / SCALE: 1/25
     Dim cx As Double, cy As Double, offY As Double
-    Dim txtLayer As String, symLayer As String
-    Dim mainObj As Object, prefObj As Object, symObj As Object
-    Dim pw As Double, sw As Double, totalW As Double
-    Dim circObj As Object, markObj As Object, symCx As Double
+    Dim txtLayer As String, mark As String, scaleTxt As String
+    Dim titleLine As String, scaleLine As String, mtxtStr As String
+    Dim insPt As Variant, ent As Object
 
     txtLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_TEXT)
-    symLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_SYMBOL)
 
     cx = (cap.minX + cap.maxX) * 0.5
     offY = IIf(3# * cap.dimGap > 4# * cap.titleHeight, 3# * cap.dimGap, 4# * cap.titleHeight)
     cy = cap.minY - offY
 
-    If Len(cap.titleText) > 0 Then
-        Set mainObj = DrawSecTextAt(space, cx, cy, cap.titleHeight, cap.titleText, _
-                                    txtLayer, False, arialStyle, appTag, created)
-        CenterObjectAt mainObj, cx, cy
-    End If
+    mark = Trim$(cap.sectionMark)
+    If Len(mark) = 0 Then mark = "1-1"
+    scaleTxt = Trim$(cap.scaleText)
+    If Len(scaleTxt) = 0 Then scaleTxt = "1/25"
 
-    If cap.showSymbol Then
-        cy = cy - 1.6 * cap.titleHeight
-        Set prefObj = DrawSecTextAt(space, cx, cy, 0.7 * cap.titleHeight, "MAT CAT", _
-                                    txtLayer, False, arialStyle, appTag, created)
-        pw = ObjectWidth(prefObj)
-        If hasDaucat Then
-            Set symObj = TryInsertSectionBlock(space, "Daucat", symLayer, CSA_Point3D(cx, cy, 0#), _
-                                               0.01, Array("A"), Array(cap.sectionMark), appTag, created)
-            If Not symObj Is Nothing Then
-                sw = ObjectWidth(symObj)
-                If sw <= 0.001 Then sw = 2# * (0.48 * cap.titleHeight)
-                totalW = pw + sw + 0.5 * cap.titleHeight
-                CenterObjectAt prefObj, (cx - totalW * 0.5) + pw * 0.5, cy
-                CenterObjectAt symObj, (cx + totalW * 0.5) - sw * 0.5, cy
-                Exit Sub
-            End If
-        End If
-        sw = 2# * (0.48 * cap.titleHeight)
-        totalW = pw + sw + 0.5 * cap.titleHeight
-        CenterObjectAt prefObj, (cx - totalW * 0.5) + pw * 0.5, cy
-        symCx = (cx + totalW * 0.5) - sw * 0.5
-        Set circObj = space.AddCircle(CSA_Point3D(symCx, cy, 0#), sw * 0.5)
-        TrackEntity circObj, symLayer, appTag, created
-        Set markObj = DrawSecTextAt(space, symCx, cy, 0.5 * cap.titleHeight, cap.sectionMark, _
-                                    symLayer, False, arialStyle, appTag, created)
-        CenterObjectAt markObj, symCx, cy
-    End If
+    titleLine = CSA_Tr("CAD_TITLE_SEC") & mark
+    scaleLine = CSA_Tr("CAD_SCALE_PREFIX") & scaleTxt
+    mtxtStr = "\L" & titleLine & "\l\P\H0.75x;" & scaleLine
+
+    insPt = CSA_Point3D(cx, cy, 0#)
+    Set ent = space.AddMText(insPt, 0#, mtxtStr)
+    On Error Resume Next
+    ent.AttachmentPoint = 2 ' acAttachmentPointTopCenter
+    ent.InsertionPoint = insPt
+    ent.Height = cap.titleHeight
+    If Len(arialStyle) > 0 Then ent.StyleName = arialStyle
+    Err.Clear
+    On Error GoTo 0
+    TrackEntity ent, txtLayer, appTag, created
+    ent.Update
 End Sub
 
 Private Sub CenterObjectAt(ByVal obj As Object, ByVal targetX As Double, ByVal targetY As Double)
@@ -787,9 +894,9 @@ Private Sub TryAddEntityObstacle(ByVal ent As Object, ByVal excludedHandles As O
     kind = CStr(ent.ObjectName)
     If Err.Number <> 0 Or Len(kind) = 0 Then Exit Sub
 
-    ' Ignore invisible/infinite/non-model entity types that can throw on extents or pollute obstacles.
+    ' Ignore invisible/infinite/hatch/non-model entity types that can throw on extents or pollute obstacles.
     If kind = "AcDbPoint" Or kind = "AcDbXline" Or kind = "AcDbRay" Or _
-       kind = "AcDbViewport" Or kind = "AcDbProxyEntity" Then Exit Sub
+       kind = "AcDbViewport" Or kind = "AcDbProxyEntity" Or kind = "AcDbHatch" Then Exit Sub
 
     ' Spatial cull first so distant drawings never slow down or affect this section's callouts.
     If Not TryGetBBox(ent, lx, ly, hx, hy) Then Exit Sub

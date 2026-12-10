@@ -362,7 +362,8 @@ class VbaApiCompatibilityTests(unittest.TestCase):
         for key in ('CSA_Tr("ERR_SPANS_POS")', 'CSA_Tr("ERR_BAR_FORMAT")',
                     'CSA_Tr("ERR_FIT_FLIGHT_TAIL")', 'CSA_Tr("ERR_FIT_LAND_TAIL")',
                     'CSA_Tr("ERR_NECK_TAIL")', 'CSA_Tr("ERR_LEADER_1")',
-                    'CSA_Tr("SUP_BEAM_DROP")', 'SupportLabelAscii(v)'):
+                    'CSA_Tr("SUP_BEAM_DROP")', 'CSA_Tr("ERR_BEAM_LT_SLAB")',
+                    'CSA_Tr("ERR_LOW_BEAM_POS")'):
             self.assertIn(key, geom_sec)
 
         layers = (VBA / 'modCSAStairLayers.bas').read_text()
@@ -389,6 +390,54 @@ class VbaApiCompatibilityTests(unittest.TestCase):
 
         main = (VBA / 'modCSAStairMain.bas').read_text()
         self.assertIn('gCSAActiveController.PrepareForShow', main)
+
+    def test_nine_cad_and_ui_enhancements(self):
+        # 1. Types: FitAnchorToBeam, StepDrawMode, deterministic clear span & scale helpers
+        types_src = (VBA / 'modCSAStairTypes.bas').read_text()
+        for sym in ('FitAnchorToBeam As Boolean', 'StepDrawMode As String',
+                    'CSA_ParseScaleDenom', 'CSA_FormatScaleSlash', 'CSA_AutoLowerClearSpan'):
+            self.assertIn(sym, types_src)
+
+        # 2. Section geometry: total beam height, beam hatches, beam-excluded landing dots,
+        #    FitAnchorToBeam >= 50 mm soffit clearance, RC/BRICK steps, beamless miter, zero REBAR DRAFT
+        geom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
+        for sym in ('EffectiveBeamDrop', 'CSASecBeamHatch', 'beamHatches()', 'stepHatches()',
+                    'lower_beam_total', 'upper_beam_total', 'AddBeamHatch', 'AddStepHatchPoly',
+                    'v.FitAnchorToBeam', 'v.StepDrawMode', 'CSA_ParseScaleDenom(v.ScaleText) / 2#'):
+            self.assertIn(sym, geom)
+        self.assertNotIn('REBAR DRAFT:', geom)
+        self.assertNotIn('JOINT DETAIL DRAFT:', geom)
+
+        # 3. Section draw: dashed linetype fallback, AR-CONC / ANSI31 hatches, underlined MText, AcDbHatch ignored
+        draw = (VBA / 'modCSAStairSectionDraw.bas').read_text()
+        for sym in ('ResolveDashedLinetype', 'DrawSecBeamHatch', 'DrawSecStepHatch',
+                    '"DASHED"', '"DASHEDX2"', '"AR-CONC"', '"ANSI31"', 'space.AddHatch',
+                    'space.AddMText', 'CAD_TITLE_SEC', 'CAD_SCALE_PREFIX', 'kind = "AcDbHatch"'):
+            self.assertIn(sym, draw)
+        self.assertNotIn('"Daucat"', draw)
+
+        # 4. Plan view: underlined MText title + scale (no legacy "PLAN VIEW - " plain text)
+        plan_geom = (VBA / 'modCSAStairPlanGeom.bas').read_text()
+        self.assertIn('CAD_TITLE_PLAN', plan_geom)
+        self.assertIn('CAD_SCALE_PREFIX', plan_geom)
+        self.assertIn('CSA_CurrentLang()', plan_geom)
+        self.assertNotIn('PLAN VIEW - ', plan_geom)
+        plan_draw = (VBA / 'modCSAStairPlanDraw.bas').read_text()
+        self.assertIn('DrawPlanTitleMText', plan_draw)
+        self.assertIn('space.AddMText', plan_draw)
+
+        # 5. Form preview: beam hatches, brick steps, L1=/L2=/L3=/H= annotations
+        fp = (VBA / 'modCSAStairFormPreview.bas').read_text()
+        for sym in ('CLR_HATCH', 'm.beamHatchCount', 'm.stepHatchCount',
+                    '"L1="', '"L2="', '"L3="', '"H="'):
+            self.assertIn(sym, fp)
+
+        # 6. Controller: ASCII title bar, cboStepMode, chkFitAnchorToBeam, deterministic CSA_AutoLowerClearSpan
+        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
+        for sym in ('mForm.Caption = "CSA Stair Drawing  |  CSA Tools"',
+                    'cboStepMode', 'chkFitAnchorToBeam', 'CSA_AutoLowerClearSpan', '"lowclear"'):
+            self.assertIn(sym, ctrl)
+        self.assertNotIn('mLastL1', ctrl)
 
 
 if __name__ == '__main__':

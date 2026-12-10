@@ -115,6 +115,8 @@ Public Type CSAStairInput
     UpperJointMode As String      ' "Auto", "SteppedNeck", "Flush", or "BeamDrop"
     DrawEndHooks As Boolean       ' True = 30 deg / 2d hooks; False = clean straight ends
     DrawNeckStirrups As Boolean   ' True = R4 rounded neck stirrup + 4d8 when beam-free neck > 100
+    FitAnchorToBeam As Boolean    ' True = fit anchor to concrete/beam (>= 50 mm above beam soffit)
+    StepDrawMode As String        ' "NONE", "RC" (21-CSA-BD), or "BRICK" (05-CSA-Hatch)
 End Type
 
 Public Type CSAFlight
@@ -139,6 +141,49 @@ Public Sub CSA_InitRenderState()
     CSA_RenderLayer = CSA_LAYER_PREVIEW
 End Sub
 
+Public Function CSA_ParseScaleDenom(ByVal scaleText As String) As Double
+    Dim s As String, pos As Long, tail As String, v As Double
+    s = Trim$(scaleText)
+    pos = InStr(1, s, ":")
+    If pos = 0 Then pos = InStr(1, s, "/")
+    If pos > 0 Then
+        tail = Trim$(Mid$(s, pos + 1))
+    Else
+        tail = s
+    End If
+    On Error Resume Next
+    v = CDbl(Replace(tail, ",", "."))
+    On Error GoTo 0
+    If v <= 0# Then v = 25#
+    CSA_ParseScaleDenom = v
+End Function
+
+Public Function CSA_FormatScaleSlash(ByVal scaleText As String) As String
+    Dim d As Double
+    d = CSA_ParseScaleDenom(scaleText)
+    CSA_FormatScaleSlash = "1/" & Replace(Format$(d, "0.##"), ",", ".")
+    If Right$(CSA_FormatScaleSlash, 1) = "." Then
+        CSA_FormatScaleSlash = Left$(CSA_FormatScaleSlash, Len(CSA_FormatScaleSlash) - 1)
+    End If
+End Function
+
+Public Function CSA_AutoLowerClearSpan(ByRef v As CSAStairInput) As Double
+    ' Computes clean lower clear span from L1, beam widths, slab thickness and neck steps
+    ' so lower inner beam never detaches under the inclined flight or bloats the lower neck.
+    Dim beamRightX As Double, clearSpan As Double, neckExt As Double
+    If v.LowInnerBeamW <= 0.5 Then
+        clearSpan = v.LowerLandingLen - v.LowOuterBeamW
+    ElseIf v.LowerSteps > 0 Then
+        neckExt = IIf(v.InclinedSlab < v.LowInnerBeamW, v.InclinedSlab, v.LowInnerBeamW)
+        beamRightX = v.LowerLandingLen + neckExt
+        clearSpan = beamRightX - v.LowInnerBeamW - v.LowOuterBeamW
+    Else
+        clearSpan = v.LowerLandingLen - v.LowOuterBeamW - v.LowInnerBeamW
+    End If
+    If clearSpan < 0# Then clearSpan = 0#
+    CSA_AutoLowerClearSpan = clearSpan
+End Function
+
 Public Function CSA_DefaultInput() As CSAStairInput
     Dim v As CSAStairInput
     v.StairName = "THANG T1-T2"
@@ -153,7 +198,8 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.InsertX = 0#
     v.InsertY = 0#
 
-    ' Concrete & beams defaults: valid 24-pt v5.6 section passing 30d preflight immediately
+    ' Concrete & beams defaults: LowBeamDownstand/UpBeamDownstand store TOTAL beam height
+    ' (including landing slab thickness, e.g. 500 mm = 120 mm slab + 380 mm drop).
     v.LowerLandingLen = 2000#
     v.FlightRunLen = 3000#
     v.UpperLandingLen = 1500#
@@ -163,8 +209,8 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.LowerSlab = 120#
     v.UpperSlab = 120#
     v.LowOuterBeamW = 200#
-    v.LowBeamClearSpan = 1700#
     v.LowInnerBeamW = 250#
+    v.LowBeamClearSpan = CSA_AutoLowerClearSpan(v)
     v.LowBeamDownstand = 500#
     v.UpInnerBeamW = 200#
     v.UpOuterBeamW = 200#
@@ -220,6 +266,8 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.UpperJointMode = "Auto"
     v.DrawEndHooks = False
     v.DrawNeckStirrups = False
+    v.FitAnchorToBeam = False
+    v.StepDrawMode = "NONE"
     CSA_DefaultInput = v
 End Function
 
