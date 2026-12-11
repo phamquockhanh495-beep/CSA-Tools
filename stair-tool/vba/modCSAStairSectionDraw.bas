@@ -586,13 +586,16 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
     Dim margin As Double, noteObj As Object, textAtt As Object, placedBlock As Boolean
     Dim nLx As Double, nLy As Double, nHx As Double, nHy As Double
     Dim tLx As Double, tLy As Double, tHx As Double, tHy As Double
-    Dim revDx As Double, edgeX As Double, shX As Double, shY As Double
-    Dim colDx As Double, colDy As Double
-    Dim shelfY As Double, textMidX As Double, farX As Double
+    Dim origCx As Double, origCy As Double, rad As Double
+    Dim moveDx As Double, moveDy As Double, edgeX As Double, shX As Double, shY As Double
+    Dim curCx As Double, curCy As Double, colDx As Double, colDy As Double
+    Dim finalCx As Double, finalCy As Double, bubbleOnRight As Boolean
+    Dim shelfY As Double, farX As Double
     Dim p0 As CSAPt2D, p1 As CSAPt2D, p2 As CSAPt2D, p0Trim As CSAPt2D
-    Dim routeCoords(0 To 5) As Double, plObj As Object, circObj As Object
+    Dim routeCoords(0 To 5) As Double, routeCoords2(0 To 3) As Double
+    Dim plObj As Object, circObj As Object
     Dim halfTick As Double, tickCoords(0 To 3) As Double, tickObj As Object
-    Dim ldrLayer As String, ldrObj As Object
+    Dim ldrLayer As String, ldrObj As Object, isHorizOnly As Boolean
 
     margin = IIf(0.2 * dimTextH > 10#, 0.2 * dimTextH, 10#)
     placedBlock = False
@@ -605,30 +608,37 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
         If Not noteObj Is Nothing Then
             Set textAtt = FormatNoteArial(noteObj, co.barSpecText, arialStyle)
             If TryGetBBox(noteObj, nLx, nLy, nHx, nHy) Then
+                ' Measure the SH mark bubble circle BEFORE lifting DK-KC above the horizontal equator
+                rad = (nHy - nLy) * 0.5
+                origCy = (nLy + nHy) * 0.5
+                origCx = nLx + rad
                 If Not textAtt Is Nothing Then
                     If TryGetBBox(textAtt, tLx, tLy, tHx, tHy) Then
-                        ' 1. ReverseNote when label sits to the RIGHT of its stem
-                        If co.isRight Then
-                            revDx = nLx - margin - tHx
-                            On Error Resume Next
-                            textAtt.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(revDx, 0#, 0#)
-                            textAtt.Update
-                            noteObj.Update
-                            On Error GoTo 0
-                        End If
+                        ' 1. Lift DK-KC above the bubble equator (origCy + margin) and flip left when co.isRight
+                        moveDx = IIf(co.isRight, nLx - margin - tHx, 0#)
+                        moveDy = (origCy + margin) - tLy
+                        On Error Resume Next
+                        textAtt.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(moveDx, moveDy, 0#)
+                        textAtt.Update
+                        noteObj.Update
+                        On Error GoTo 0
 
-                        ' 2. Exact shelf alignment (csar:note-shift)
-                        If TryGetBBox(noteObj, nLx, nLy, nHx, nHy) And TryGetBBox(textAtt, tLx, tLy, tHx, tHy) Then
+                        ' 2. Align DK-KC outer edge to co.shelfX and bubble horizontal centerline to co.shelfY
+                        curCx = origCx: curCy = origCy
+                        If TryGetBBox(textAtt, tLx, tLy, tHx, tHy) Then
                             edgeX = IIf(co.isRight, tLx, tHx)
                             shX = co.shelfX - edgeX
-                            shY = co.shelfY - (tLy - margin)
+                            shY = co.shelfY - origCy
                             On Error Resume Next
                             noteObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(shX, shY, 0#)
                             noteObj.Update
                             On Error GoTo 0
+                            curCx = origCx + shX
+                            curCy = origCy + shY
                         End If
 
                         ' 3. 144-candidate collision avoidance + guaranteed outer clear row
+                        colDx = 0#: colDy = 0#
                         If TryGetBBox(noteObj, nLx, nLy, nHx, nHy) Then
                             FindLabelShift nLx, nLy, nHx, nHy, _
                                            co.targetX, co.targetY, co.isRight, obs, obsCount, colDx, colDy
@@ -637,48 +647,40 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
                             noteObj.Update
                             On Error GoTo 0
                         End If
+                        finalCx = curCx + colDx
+                        finalCy = curCy + colDy
 
-                        ' 4. Record final label bbox as obstacle and extend shelf cleanly to bubble rim
+                        ' 4. Record final label bbox as obstacle and meet bubble at exact 9/3 o'clock equator
                         If TryGetBBox(noteObj, nLx, nLy, nHx, nHy) Then
                             AddObs obs, obsCount, obsCap, True, nLx, nLy, nHx, nHy
-                            If TryGetBBox(textAtt, tLx, tLy, tHx, tHy) Then
-                                shelfY = tLy - margin
-                                textMidX = (tLx + tHx) * 0.5
-                                farX = ComputeBubbleTouchX(nLx, nLy, nHx, nHy, shelfY, _
-                                                           (co.targetX < textMidX), _
-                                                           IIf(co.targetX < textMidX, tHx, tLx))
-                                If co.targetX < textMidX Then
-                                    If farX < tHx Then farX = tHx
-                                Else
-                                    If farX > tLx Then farX = tLx
-                                End If
-                            Else
-                                shelfY = nLy - margin
-                                farX = ComputeBubbleTouchX(nLx, nLy, nHx, nHy, shelfY, _
-                                                           co.isRight, IIf(co.isRight, nHx, nLx))
-                            End If
-                        ElseIf TryGetBBox(textAtt, tLx, tLy, tHx, tHy) Then
-                            shelfY = tLy - margin
-                            textMidX = (tLx + tHx) * 0.5
-                            farX = IIf(co.targetX < textMidX, tHx, tLx)
-                        Else
-                            shelfY = co.shelfY
-                            farX = co.shelfX + IIf(co.isRight, 200#, -200#)
                         End If
+                        shelfY = finalCy
+                        bubbleOnRight = (co.targetX < finalCx)
+                        farX = IIf(bubbleOnRight, finalCx - rad, finalCx + rad)
                         placedBlock = True
                     End If
                 End If
 
                 If Not placedBlock Then
-                    FindLabelShift nLx, nLy, nHx, nHy, _
-                                   co.targetX, co.targetY, co.isRight, obs, obsCount, colDx, colDy
+                    shY = co.shelfY - origCy
                     On Error Resume Next
-                    noteObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(colDx, colDy, 0#)
+                    noteObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(0#, shY, 0#)
                     noteObj.Update
                     On Error GoTo 0
+                    curCx = origCx: curCy = origCy + shY
+                    colDx = 0#: colDy = 0#
+                    If TryGetBBox(noteObj, nLx, nLy, nHx, nHy) Then
+                        FindLabelShift nLx, nLy, nHx, nHy, _
+                                       co.targetX, co.targetY, co.isRight, obs, obsCount, colDx, colDy
+                        On Error Resume Next
+                        noteObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(colDx, colDy, 0#)
+                        noteObj.Update
+                        On Error GoTo 0
+                    End If
+                    finalCx = curCx + colDx: finalCy = curCy + colDy
                     If TryGetBBox(noteObj, nLx, nLy, nHx, nHy) Then
                         AddObs obs, obsCount, obsCap, True, nLx, nLy, nHx, nHy
-                        shelfY = nLy - margin
+                        shelfY = finalCy
                         farX = ComputeBubbleTouchX(nLx, nLy, nHx, nHy, shelfY, _
                                                    co.isRight, IIf(co.isRight, nHx, nLx))
                     Else
@@ -705,13 +707,18 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
     p0 = CSA_Pt(co.targetX, co.targetY)
     p1 = CSA_Pt(co.targetX, shelfY)
     p2 = CSA_Pt(farX, shelfY)
+    isHorizOnly = (CSA_Dist2D(p0, p1) < 1#)
 
     Set ldrObj = TryAddCalloutLeader(space, p0, p1, p2, co.isDot, ldrLayer, _
                                      dimStyleName, hasDimStyle, _
                                      IIf(co.isDot, dotSize, tickSize), appTag, created)
     If ldrObj Is Nothing Then
         If co.isDot Then
-            p0Trim = CSA_AdvancePt(p0, p1, dotSize * CSA_LEADER_SCALE * 0.5)
+            If isHorizOnly Then
+                p0Trim = CSA_AdvancePt(p0, p2, dotSize * CSA_LEADER_SCALE * 0.5)
+            Else
+                p0Trim = CSA_AdvancePt(p0, p1, dotSize * CSA_LEADER_SCALE * 0.5)
+            End If
             Set circObj = space.AddCircle(CSA_Point3D(co.targetX, co.targetY, 0#), _
                                           dotSize * CSA_LEADER_SCALE * 0.5)
             TrackEntity circObj, ldrLayer, appTag, created
@@ -726,15 +733,21 @@ Private Sub DrawSecCallout(ByVal space As Object, ByVal doc As Object, ByRef co 
             TrackEntity tickObj, ldrLayer, appTag, created
         End If
 
-        routeCoords(0) = p0Trim.X: routeCoords(1) = p0Trim.Y
-        routeCoords(2) = p1.X: routeCoords(3) = p1.Y
-        routeCoords(4) = p2.X: routeCoords(5) = p2.Y
-        Set plObj = space.AddLightWeightPolyline(routeCoords)
+        If isHorizOnly Then
+            routeCoords2(0) = p0Trim.X: routeCoords2(1) = p0Trim.Y
+            routeCoords2(2) = p2.X: routeCoords2(3) = p2.Y
+            Set plObj = space.AddLightWeightPolyline(routeCoords2)
+        Else
+            routeCoords(0) = p0Trim.X: routeCoords(1) = p0Trim.Y
+            routeCoords(2) = p1.X: routeCoords(3) = p1.Y
+            routeCoords(4) = p2.X: routeCoords(5) = p2.Y
+            Set plObj = space.AddLightWeightPolyline(routeCoords)
+        End If
         plObj.Closed = False
         TrackEntity plObj, ldrLayer, appTag, created
     End If
 
-    AddObs obs, obsCount, obsCap, False, p0.X, p0.Y, p1.X, p1.Y
+    If Not isHorizOnly Then AddObs obs, obsCount, obsCap, False, p0.X, p0.Y, p1.X, p1.Y
     AddObs obs, obsCount, obsCap, False, p1.X, p1.Y, p2.X, p2.Y
 End Sub
 
@@ -771,13 +784,21 @@ Private Function TryAddCalloutLeader(ByVal space As Object, _
     ' Native AutoCAD Leader (Associative=No, Type=Line with arrow, Dim scale overall=0.25):
     ' - Dot rebar: Origin indicator (acArrowOrigin = 7, Arrow size = 150)
     ' - Longitudinal / stirrup rebar: Architectural tick (acArrowArchTick = 4, Arrow size = 100)
-    Dim pts(0 To 8) As Double, annotObj As Object, ldr As Object
+    ' Uses a clean 2-point leader when p0 == p1 (pure horizontal callout) so AutoCAD's
+    ' Origin indicator trims the horizontal line cleanly at the outer rim of the circle.
+    Dim pts(0 To 8) As Double, pts2(0 To 5) As Double, annotObj As Object, ldr As Object
     On Error GoTo FailedLeader
-    pts(0) = p0.X: pts(1) = p0.Y: pts(2) = 0#
-    pts(3) = p1.X: pts(4) = p1.Y: pts(5) = 0#
-    pts(6) = p2.X: pts(7) = p2.Y: pts(8) = 0#
     Set annotObj = Nothing
-    Set ldr = space.AddLeader(pts, annotObj, AC_LINE_WITH_ARROW)
+    If CSA_Dist2D(p0, p1) < 1# Then
+        pts2(0) = p0.X: pts2(1) = p0.Y: pts2(2) = 0#
+        pts2(3) = p2.X: pts2(4) = p2.Y: pts2(5) = 0#
+        Set ldr = space.AddLeader(pts2, annotObj, AC_LINE_WITH_ARROW)
+    Else
+        pts(0) = p0.X: pts(1) = p0.Y: pts(2) = 0#
+        pts(3) = p1.X: pts(4) = p1.Y: pts(5) = 0#
+        pts(6) = p2.X: pts(7) = p2.Y: pts(8) = 0#
+        Set ldr = space.AddLeader(pts, annotObj, AC_LINE_WITH_ARROW)
+    End If
     If ldr Is Nothing Then Exit Function
     On Error Resume Next
     If hasDimStyle Then ldr.StyleName = dimStyleName
@@ -831,18 +852,19 @@ Private Sub DrawFallbackBarNote(ByVal space As Object, ByRef co As CSASecCallout
                                 ByVal appTag As String, ByVal created As Collection, _
                                 ByRef obs() As CSASecObstacle, ByRef obsCount As Long, ByRef obsCap As Long, _
                                 ByRef outShelfY As Double, ByRef outFarX As Double)
-    ' Clean vector fallback when CSA_Sohieu-KCthep block is missing from a bare DWG,
-    ' still obeying exact collision avoidance and shelf geometry touching the mark circle.
+    ' Clean vector fallback when CSA_Sohieu-KCthep block is missing from a bare DWG:
+    ' bubble centered vertically on the horizontal leader line (equator touch) with DK-KC text above it.
     Dim rCirc As Double, specW As Double, bx1 As Double, by1 As Double, bx2 As Double, by2 As Double
     Dim colDx As Double, colDy As Double, circX As Double, circY As Double, textX As Double, baseY As Double
-    Dim dy As Double, dx As Double
+    Dim topY As Double
     Dim circObj As Object, markObj As Object, specObj As Object
 
     rCirc = IIf(dimTextH > 40#, dimTextH * 0.9, 55#)
     specW = CDbl(Len(co.barSpecText)) * dimTextH * 0.65
     If specW < 180# Then specW = 180#
 
-    baseY = co.shelfY + margin
+    circY = co.shelfY
+    baseY = circY + margin
     If co.isRight Then
         bx1 = co.shelfX
         bx2 = co.shelfX + specW + margin + 2# * rCirc
@@ -850,29 +872,25 @@ Private Sub DrawFallbackBarNote(ByVal space As Object, ByRef co As CSASecCallout
         bx2 = co.shelfX
         bx1 = co.shelfX - specW - margin - 2# * rCirc
     End If
-    by1 = co.shelfY
-    by2 = baseY + 2# * rCirc
+    by1 = circY - rCirc
+    topY = baseY + dimTextH
+    by2 = IIf(topY > circY + rCirc, topY, circY + rCirc)
 
     FindLabelShift bx1, by1, bx2, by2, co.targetX, co.targetY, co.isRight, obs, obsCount, colDx, colDy
     bx1 = bx1 + colDx: bx2 = bx2 + colDx
     by1 = by1 + colDy: by2 = by2 + colDy
+    circY = circY + colDy
     baseY = baseY + colDy
 
-    circY = baseY + rCirc * 0.6
-    outShelfY = by1
+    outShelfY = circY
     If co.isRight Then
         textX = bx1
         circX = bx2 - rCirc
+        outFarX = circX - rCirc
     Else
         circX = bx1 + rCirc
         textX = bx1 + 2# * rCirc + margin
-    End If
-    dy = Abs(circY - outShelfY)
-    If dy < rCirc Then
-        dx = Sqr(rCirc * rCirc - dy * dy)
-        outFarX = IIf(co.isRight, circX - dx, circX + dx)
-    Else
-        outFarX = IIf(co.isRight, circX - rCirc, circX + rCirc)
+        outFarX = circX + rCirc
     End If
 
     Set circObj = space.AddCircle(CSA_Point3D(circX, circY, 0#), rCirc)

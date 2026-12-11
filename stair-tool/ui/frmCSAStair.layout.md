@@ -34,7 +34,7 @@
 
 ## Layout built at runtime (100% UI-configured, zero Excel)
 
-- **Header:** CSA stair vector emblem, `Stair Drawing`, `CSA TOOLS | STAIR DRAWING`, EN/VI language switcher, `Author: CoAnTran`.
+- **Header:** CSA stair vector emblem, `Stair Drawing`, `CSA TOOLS | STAIR DRAWING`, EN/VI language switcher.
 - **Left panel (`Stair Parameters` — 4 tabs):**
   - **General / Cơ bản:** `Stair Name`, `Section Mark`, `Stair Type`, `Bottom / Top Elev. (m)`, `Lower Landing L1`, `Flight Run L2`, `Upper Landing L3`, `Neck / Flight Steps`, `Flight / Landing Width`, `DimStyle`, `Scale`.
   - **Beams / BT & Dầm:** `Inclined Slab`, `Lower / Upper Slab`, `Lower Outer / Inner Beam W`, `Lower Clear Span`, `Lower Downstand`, `Upper Inner / Outer Beam W`, `Upper Downstand`, and live joint summary indicator.

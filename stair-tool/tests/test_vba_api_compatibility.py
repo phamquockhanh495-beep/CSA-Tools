@@ -311,7 +311,7 @@ class VbaApiCompatibilityTests(unittest.TestCase):
         types_src = (VBA / 'modCSAStairTypes.bas').read_text()
         for expected in ('CSA_BLOCK_DOT As String = "CHAM THEP"',
                          'CSA_DOT_BLOCK_SCALE As Double = 0.65#',
-                         'CSA_DOT_OFFSET_MM As Double = 15#',
+                         'CSA_DOT_OFFSET_MM As Double = 10#',
                          'CSA_LEADER_SCALE As Double = 0.25#',
                          'CSA_LAYER_TIE As String = "19-CSA-Tie"',
                          'v.DotBlankSizeMm = 150#',
@@ -331,6 +331,7 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                          'CSA_DOT_BLOCK_SCALE',
                          'TryAddCalloutLeader',
                          'space.AddLeader(pts, annotObj, AC_LINE_WITH_ARROW)',
+                         'space.AddLeader(pts2, annotObj, AC_LINE_WITH_ARROW)',
                          'ldr.ArrowheadType = IIf(isDot, AC_ARROW_ORIGIN, AC_ARROW_ARCH_TICK)',
                          'ldr.ScaleFactor = CSA_LEADER_SCALE',
                          'ldrLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_DIM)'):
@@ -439,16 +440,22 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'CSA_AutoLowerClearSpan', '"lowclear"'):
             self.assertIn(sym, ctrl)
         self.assertNotIn('mLastL1', ctrl)
+        self.assertNotIn('Author: CoAnTran', ctrl)
 
-        # 7. Latest 6 CAD/UI refinements: exact steps on raw(2)->raw(3), bubble-touch leader,
-        #    grid LinetypeScale = scale/100, editable HatchScale + AR-B88, concentric stirrup fillet,
-        #    right-side lower neck callouts & clear-span lower landing callouts
+        # 7. Latest CAD/UI refinements: exact steps on raw(2)->raw(3), equator bubble-touch leader,
+        #    2-pt horizontal dot leaders, 4-bar lower-neck detailing, neck-excluded landing dots,
+        #    'STEPS x mm = <>' dim text, 10 mm dot offset, unified compact callout spacing
         self.assertIn('HatchScale As Double', types_src)
         for sym in ('ERR_HATCH_SCALE', 'CalcNeckFilletRadius', 'LandingCalloutRight',
-                    'treadN = v.FlightSteps - 1', 'hStep = (raw(3).Y - raw(2).Y) / CDbl(treadN)'):
+                    'treadN = v.FlightSteps - 1', 'hStep = (raw(3).Y - raw(2).Y) / CDbl(treadN)',
+                    'BuildLowerNeckFlightEnd', 'BuildLowerNeckLandingEnd',
+                    '" STEPS x "', 'ElseIf NeckHeight(raw, False) > 0.5 Then',
+                    'pickFrac = IIf(isTop, 0.65, 0.35)', 'dyOff = IIf(isDotted, 370#, 160#)'):
             self.assertIn(sym, geom)
         for sym in ('ComputeBubbleTouchX', 'gridLtScale = CSA_ParseScaleDenom(v.ScaleText) / 100#',
-                    'lnObj.LinetypeScale = gridLtScale', '"AR-B88"'):
+                    'lnObj.LinetypeScale = gridLtScale', '"AR-B88"',
+                    'moveDy = (origCy + margin) - tLy', 'farX = IIf(bubbleOnRight, finalCx - rad, finalCx + rad)',
+                    'pts2(0 To 5)'):
             self.assertIn(sym, draw)
 
 

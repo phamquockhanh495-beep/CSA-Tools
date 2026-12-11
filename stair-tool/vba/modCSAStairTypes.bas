@@ -22,7 +22,7 @@ Public Const CSA_FINAL_APP As String = "CSA_STAIR_FINAL"
 ' Dot rebar block ("CHAM THEP" @ 0.65 scale, 15 mm from longitudinal bar) & native Leader scale
 Public Const CSA_BLOCK_DOT As String = "CHAM THEP"
 Public Const CSA_DOT_BLOCK_SCALE As Double = 0.65#
-Public Const CSA_DOT_OFFSET_MM As Double = 15#
+Public Const CSA_DOT_OFFSET_MM As Double = 10#
 Public Const CSA_LEADER_SCALE As Double = 0.25#
 
 Public Const CSA_VIEW_SECTION As String = "SECTION"

@@ -288,7 +288,6 @@ End Sub
 Private Sub BuildLayout()
     Dim hdr As MSForms.Frame
     Dim leftPanel As MSForms.Frame, rightPanel As MSForms.Frame, optPanel As MSForms.Frame
-    Dim lblAuthor As MSForms.Label
     Dim pageGen As Object, pageBeam As Object, pageRebar As Object, pageDisp As Object
     Dim rowY As Double, rowStep As Double
 
@@ -314,16 +313,12 @@ Private Sub BuildLayout()
     Set lblSubTitle = AddLabel(hdr, "lblSubTitle", "CSA TOOLS  |  STAIR DRAWING", 56, 30, 340, 14, 8, False, CLR_TEXT_MUTED)
 
     Set cboLanguage = hdr.Controls.Add("Forms.ComboBox.1", "cboLanguage", True)
-    cboLanguage.Left = 642: cboLanguage.Top = 15: cboLanguage.Width = 106: cboLanguage.Height = 20
+    cboLanguage.Left = 776: cboLanguage.Top = 15: cboLanguage.Width = 108: cboLanguage.Height = 20
     cboLanguage.Font.Name = "Segoe UI": cboLanguage.Font.Size = 8.5
     cboLanguage.Style = 2 ' fmStyleDropDownList
     cboLanguage.AddItem CSA_Tr("EN_NAME")
     cboLanguage.AddItem CSA_Tr("VI_NAME")
     cboLanguage.ListIndex = IIf(CSA_CurrentLang() = CSA_LANG_VI, 1, 0)
-
-    Set lblAuthor = AddLabel(hdr, "lblAuthor", "Author: CoAnTran", 756, 18, 128, 16, 9, True, CLR_NAVY)
-    lblAuthor.Font.Italic = True
-    lblAuthor.TextAlign = 3 ' fmTextAlignRight
 
     ' --- Left Panel: 4-Tab Complete Parameter Setup (widened for full non-abbreviated labels) ---
     Set leftPanel = AddFrame(mForm, "fraParameters", 10, 58, 354, 382, CLR_CARD_BG)

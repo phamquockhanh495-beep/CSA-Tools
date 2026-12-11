@@ -348,7 +348,7 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
         End If
     Next i
 
-    ' 3. Dot rebar blocks (CHAM THEP @ 0.65 scale, spaced 15 mm from longitudinal bars)
+    ' 3. Dot rebar blocks (CHAM THEP @ 0.65 scale, spaced 10 mm from longitudinal bars)
     rPx = CLng(6.5 * sc)
     If rPx < 2 Then rPx = 2
     If rPx > 8 Then rPx = 8
