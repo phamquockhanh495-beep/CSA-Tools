@@ -9,7 +9,7 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
     Dim m As CSAPlanModel
     Dim doc As Object, space As Object
     Dim i As Long, targetLayer As String, allowCreate As Boolean
-    Dim hasDaucat As Boolean, hasDimStyle As Boolean, arialStyle As String
+    Dim hasDaucat As Boolean, hasDimStyle As Boolean, arialStyle As String, dimStyleUse As String
 
     If Not CSA_HostReady() Then Exit Sub
     Set doc = CSA_CadDocument()
@@ -25,7 +25,9 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
     End If
 
     hasDaucat = BlockExists(doc, "Daucat")
-    hasDimStyle = DimStyleExists(doc, v.DimStyleName)
+    dimStyleUse = CSA_NormalizeDimStyleName(v.DimStyleName)
+    hasDimStyle = CSA_EnsureDimStyle(doc, dimStyleUse)
+    If Not hasDimStyle Then hasDimStyle = DimStyleExists(doc, dimStyleUse)
     arialStyle = CSA_ResolveArialStyle(doc)
 
     ' 1. Closed rectangles (outlines & supports)
@@ -62,10 +64,10 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
         DrawPlanTitleMText space, m, targetLayer, isPreview, arialStyle
     End If
 
-    ' 6. Dimensions (native AddDimRotated using selected DimStyle)
+    ' 6. Dimensions (native AddDimRotated using selected CSA DimStyle)
     For i = 0 To m.dimCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.dims(i).layerName)
-        DrawDimEntity space, m.dims(i), targetLayer, isPreview, v.DimStyleName, hasDimStyle
+        DrawDimEntity space, m.dims(i), targetLayer, isPreview, dimStyleUse, hasDimStyle
     Next i
 End Sub
 

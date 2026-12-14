@@ -136,3 +136,70 @@ Public Sub CSA_CleanPreviewCommand()
     CSA_ClearPreview
     MsgBox CSA_Tr("MSG_CLEAR_OK"), vbInformation, CSA_Tr("DLG_TITLE")
 End Sub
+
+Public Function CSA_NormalizeDimStyleName(ByVal styleName As String) As String
+    ' Migrates legacy GB DimStyle names (e.g. "GB 25", "GB_50", "GB-100", "GB50") to CSA ("CSA 25", ...).
+    Dim s As String
+    s = Trim$(styleName)
+    If UCase$(Left$(s, 3)) = "GB " Then
+        CSA_NormalizeDimStyleName = "CSA " & Mid$(s, 4)
+    ElseIf UCase$(Left$(s, 3)) = "GB_" Then
+        CSA_NormalizeDimStyleName = "CSA_" & Mid$(s, 4)
+    ElseIf UCase$(Left$(s, 3)) = "GB-" Then
+        CSA_NormalizeDimStyleName = "CSA-" & Mid$(s, 4)
+    ElseIf Len(s) >= 3 And UCase$(Left$(s, 2)) = "GB" And IsNumeric(Mid$(s, 3)) Then
+        CSA_NormalizeDimStyleName = "CSA" & Mid$(s, 3)
+    ElseIf StrComp(s, "GB", vbTextCompare) = 0 Then
+        CSA_NormalizeDimStyleName = "CSA"
+    Else
+        CSA_NormalizeDimStyleName = s
+    End If
+End Function
+
+Public Function CSA_EnsureDimStyle(ByVal doc As Object, ByVal styleName As String) As Boolean
+    ' Ensures the requested CSA DimStyle exists in doc.DimStyles.
+    ' When missing and a matching legacy GB DimStyle exists (e.g. "GB 25" for "CSA 25"),
+    ' creates the CSA DimStyle and copies all formatting from the legacy GB style.
+    Dim targetName As String, legacyName As String
+    Dim existing As Object, legacyObj As Object, newObj As Object
+    targetName = CSA_NormalizeDimStyleName(styleName)
+    If Len(targetName) = 0 Then Exit Function
+
+    On Error Resume Next
+    Set existing = doc.DimStyles.Item(targetName)
+    If Not existing Is Nothing Then
+        CSA_EnsureDimStyle = True
+        Err.Clear
+        On Error GoTo 0
+        Exit Function
+    End If
+    Err.Clear
+
+    If UCase$(Left$(targetName, 4)) = "CSA " Then
+        legacyName = "GB " & Mid$(targetName, 5)
+    ElseIf UCase$(Left$(targetName, 4)) = "CSA_" Then
+        legacyName = "GB_" & Mid$(targetName, 5)
+    ElseIf UCase$(Left$(targetName, 4)) = "CSA-" Then
+        legacyName = "GB-" & Mid$(targetName, 5)
+    ElseIf Len(targetName) >= 4 And UCase$(Left$(targetName, 3)) = "CSA" And IsNumeric(Mid$(targetName, 4)) Then
+        legacyName = "GB" & Mid$(targetName, 4)
+    Else
+        legacyName = ""
+    End If
+
+    Set legacyObj = Nothing
+    If Len(legacyName) > 0 Then Set legacyObj = doc.DimStyles.Item(legacyName)
+    Err.Clear
+
+    Set newObj = doc.DimStyles.Add(targetName)
+    If Not newObj Is Nothing Then
+        If Not legacyObj Is Nothing Then
+            newObj.CopyFrom legacyObj
+        Else
+            newObj.CopyFrom doc.ActiveDimStyle
+        End If
+        CSA_EnsureDimStyle = True
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function

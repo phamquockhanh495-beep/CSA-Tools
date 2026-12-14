@@ -36,11 +36,11 @@
 
 - **Header:** CSA stair vector emblem, `Stair Drawing`, `CSA TOOLS | STAIR DRAWING`, EN/VI language switcher.
 - **Left panel (`Stair Parameters` — 4 tabs):**
-  - **General / Cơ bản:** `Stair Name`, `Section Mark`, `Stair Type`, `Bottom / Top Elev. (m)`, `Lower Landing L1`, `Flight Run L2`, `Upper Landing L3`, `Neck / Flight Steps`, `Flight / Landing Width`, `DimStyle`, `Scale`.
-  - **Beams / BT & Dầm:** `Inclined Slab`, `Lower / Upper Slab`, `Lower Outer / Inner Beam W`, `Lower Clear Span`, `Lower Downstand`, `Upper Inner / Outer Beam W`, `Upper Downstand`, and live joint summary indicator.
-  - **Rebar / Cốt thép:** `Cover (mm)`, `Flight Bot Bar`, `Flight Top Bar`, `Lower Landing Bar`, `Upper Landing Bar`, `Dist. Rebar`, `Layers (1/2)`, `Anchor (x d)`, `Start Mark`, `Member Qty`, `Bar Symbol (%%C / T)`, `Lower Joint` (`Crossed (Alternate)` / `Drop into beam`), `Upper Joint` (`Auto` / `Stepped neck` / `Flush (No step)` / `Support beam`), and 6 switches (`Upper/Lower landing bars & dots`, `30 deg hooks (2d)`, `R4 neck stirrups`).
+  - **General / Cơ bản:** `Stair Name`, `Section Mark`, `Stair Type` (2-Flight, 3-Flight, Single Flight), `Bottom / Top Elev. (m)`, `Lower Landing L1`, `Flight Run L2`, `Upper Landing L3`, `Neck / Flight Steps`, `Tread Mode / Width (mm)` (`Auto` / `Fixed`), `Flight / Landing Width`, `Dimension Style` (`CSA 25`, `CSA 50`, `CSA 75`, `CSA 100`), `Drawing Scale`.
+  - **Beams / BT & Dầm:** `Inclined Slab`, `Lower / Upper Slab`, `Lower Outer / Inner Beam W`, `Lower Clear Span`, `Lower Beam Height`, `Lower Outer Beam Level` (`Top flush` / `Bottom flush`), `Upper Inner / Outer Beam W`, `Upper Beam Height`, `Upper Outer Beam Level` (`Top flush` / `Bottom flush`), `Stair Steps Drawing` (`None` / `RC` / `Brick`), `Hatch Pattern Scale`, and live joint summary indicator.
+  - **Rebar / Cốt thép:** `Cover (mm)`, `Flight Bot Bar`, `Flight Top Bar`, `Lower Landing Bar`, `Upper Landing Bar`, `Dist. Rebar`, `Layers (1/2)`, `Anchor (x d)`, `Start Mark`, `Member Qty`, `Bar Symbol (%%C / T)`, `Lower Joint` (`Crossed (Alternate)` / `Drop into beam`), `Upper Joint` (`Auto` / `Flush (No step)` / `Support beam`), and switches (`Upper/Lower landing bars & dots`, `30 deg hooks (2d)`, `R4 neck stirrups`, `Fit anchor to beam`).
   - **Display / Hiển thị:** `Title Height`, `Dim Spacing`, `Dot Blank`, `Arch Tick`, 5 toggles (`Overall width`, `Concrete details (15 dims)`, `Elevations`, `Section symbol`, `Step count x tread`), plus Plan View parameters (`Flights 1/2/3`, `Tread`, `Mid Landing`, `Well Gap`, `Start Direction`).
-- **Right panel (`Preview`):**
-  - `MultiPage` with **Section View** (live 24-pt concrete + beams + v5.6 rebar + dots + callouts) and **Plan View** via Win32 GDI (`modCSAStairFormPreview.bas`).
-  - Summary bar and live v5.6 preflight status line.
-- **Bottom bar:** `Options` (`Draw Dimensions`, `Draw Reinforcement`, `Create CSA Layers`) and direct pick-and-draw buttons (`Defaults`, `Preview`, `Draw Section`, `Draw Plan`, `Clear`, `Cancel`).
+- **Right panel (`Live Preview`):**
+  - `MultiPage` with **Section View**, **Plan View**, and **Section + Plan** split view via Win32 GDI (`modCSAStairFormPreview.bas`), plus zoom presets (`Fit All`, `Lower Joint`, `Upper Joint`, `Outer Beams`).
+  - Summary bar and live preflight status line.
+- **Bottom bar:** `Options` (`Draw Dimensions`, `Draw Reinforcement`, `Create CSA Layers`) and direct pick-and-draw buttons (`Defaults`, `Draw Section`, `Draw Plan`, `Clear Draft`, `Close`).

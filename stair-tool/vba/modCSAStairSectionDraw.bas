@@ -37,7 +37,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     Dim i As Long, targetLayer As String, allowCreate As Boolean
     Dim hasCaoDo As Boolean, hasBarNote As Boolean
     Dim hasDotBlock As Boolean, hasDimStyle As Boolean
-    Dim arialStyle As String, dashedLt As String, appTag As String
+    Dim arialStyle As String, dashedLt As String, appTag As String, dimStyleUse As String
     Dim dimTextH As Double, firstDim As Object, dObj As Object, gridLtScale As Double
     Dim obs() As CSASecObstacle, obsCount As Long, obsCap As Long
     Dim undoStarted As Boolean, stage As String
@@ -71,7 +71,9 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     hasCaoDo = SecBlockExists(doc, "Cao do")
     hasBarNote = SecBlockExists(doc, "CSA_Sohieu-KCthep")
     hasDotBlock = SecBlockExists(doc, CSA_BLOCK_DOT)
-    hasDimStyle = SecDimStyleExists(doc, v.DimStyleName)
+    dimStyleUse = CSA_NormalizeDimStyleName(v.DimStyleName)
+    hasDimStyle = CSA_EnsureDimStyle(doc, dimStyleUse)
+    If Not hasDimStyle Then hasDimStyle = SecDimStyleExists(doc, dimStyleUse)
     arialStyle = CSA_ResolveArialStyle(doc)
     dashedLt = ResolveDashedLinetype(doc)
 
@@ -108,7 +110,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     stage = "Concrete: dimensions and short feet"
     For i = 0 To m.dimCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.dims(i).layerName)
-        Set dObj = DrawSecDim(space, m.dims(i), targetLayer, v.DimStyleName, hasDimStyle, appTag, created)
+        Set dObj = DrawSecDim(space, m.dims(i), targetLayer, dimStyleUse, hasDimStyle, appTag, created)
         If firstDim Is Nothing And Not dObj Is Nothing Then Set firstDim = dObj
     Next i
     For i = 0 To m.lineCount - 1
@@ -116,7 +118,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
         DrawSecLine space, m.lines(i), targetLayer, appTag, created
     Next i
 
-    dimTextH = ResolveDimTextHeight(doc, v.DimStyleName, firstDim)
+    dimTextH = ResolveDimTextHeight(doc, dimStyleUse, firstDim)
 
     ' 4. Elevation horizontal guides (01-CSA-Grid, LinetypeScale = scale/100) + Cao do blocks
     stage = "Elevations: guides and Cao do"
@@ -156,7 +158,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     For i = 0 To m.calloutCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.callouts(i).layerName)
         DrawSecCallout space, doc, m.callouts(i), targetLayer, isPreview, _
-                       v.DimStyleName, hasDimStyle, hasBarNote, arialStyle, _
+                       dimStyleUse, hasDimStyle, hasBarNote, arialStyle, _
                        dimTextH, dotSize, tickSize, appTag, created, obs, obsCount, obsCap
     Next i
 

@@ -458,6 +458,60 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'pts2(0 To 5)'):
             self.assertIn(sym, draw)
 
+    def test_six_dst_updates_single_flight_upstand_tread_csa_dim(self):
+        types_src = (VBA / 'modCSAStairTypes.bas').read_text()
+        for sym in ('TreadMode As String', 'LowOuterBeamAlign As String',
+                    'UpOuterBeamAlign As String', 'v.TreadMode = "AUTO"',
+                    'v.LowOuterBeamAlign = "TOP"', 'v.UpOuterBeamAlign = "TOP"'):
+            self.assertIn(sym, types_src)
+
+        layers_src = (VBA / 'modCSAStairLayers.bas').read_text()
+        for sym in ('Public Function CSA_NormalizeDimStyleName(',
+                    'Public Function CSA_EnsureDimStyle(',
+                    '"CSA " & Mid$(s, 4)'):
+            self.assertIn(sym, layers_src)
+
+        geom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
+        for sym in ('Private Function IsSingleFlight(',
+                    'Private Function IsLowerOuterUpstand(',
+                    'Private Function IsUpperOuterUpstand(',
+                    'Private Sub BuildConcreteOutline(',
+                    'Private Function BuildSingleFlightStarterEnd(',
+                    'HasSteppedUpperNeck = False',
+                    'If upper Then Exit Function',
+                    'LandingCalloutRight = (Not isTop)',
+                    'CSA_Tr("ERR_SPANS_1F")',
+                    'CSA_Tr("SUP_SINGLE_BEAM")',
+                    'CSA_Tr("SUP_SINGLE_SLAB")',
+                    'If isUpstand Then'):
+            self.assertIn(sym, geom)
+
+        draw_sec = (VBA / 'modCSAStairSectionDraw.bas').read_text()
+        draw_plan = (VBA / 'modCSAStairPlanDraw.bas').read_text()
+        for src in (draw_sec, draw_plan):
+            self.assertIn('CSA_NormalizeDimStyleName(', src)
+            self.assertIn('CSA_EnsureDimStyle(doc, dimStyleUse)', src)
+
+        fp = (VBA / 'modCSAStairFormPreview.bas').read_text()
+        self.assertIn('If v.StairType <> CSA_TYPE_SINGLE_FLIGHT And (rawCheck(1).X - rawCheck(0).X) > 1# Then', fp)
+        self.assertIn('UCase$(Trim$(v.LowOuterBeamAlign)) = "BOTTOM"', fp)
+
+        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
+        for sym in ('cboTreadMode', 'txtStepTread', 'cboLowOuterAlign', 'cboUpOuterAlign',
+                    'CSA_Tr("TREAD_AUTO")', 'CSA_Tr("TREAD_FIXED")',
+                    'CSA_Tr("ALIGN_TOP")', 'CSA_Tr("ALIGN_BOT")',
+                    'CSA_NormalizeDimStyleName(', 'Private Sub cboTreadMode_Change()',
+                    'Private Sub cboLowOuterAlign_Change()', 'Private Sub cboUpOuterAlign_Change()'):
+            self.assertIn(sym, ctrl)
+        self.assertNotIn('UP_JOINT_STEPPED', ctrl)
+        self.assertNotIn('"GB 25"', ctrl)
+
+        sec_tests = (VBA / 'modCSAStairSectionTests.bas').read_text()
+        for sym in ('CSA_TYPE_SINGLE_FLIGHT', 'UpOuterBeamAlign = "BOTTOM"',
+                    'CSA_NormalizeDimStyleName("GB 25") = "CSA 25"',
+                    'm.callouts(2).isRight = True', 'foundNeckTie = 1'):
+            self.assertIn(sym, sec_tests)
+
 
 if __name__ == '__main__':
     unittest.main()

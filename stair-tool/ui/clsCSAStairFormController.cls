@@ -42,7 +42,7 @@ Private lblParamsHdr As MSForms.Label
 Private lblPreviewHdr As MSForms.Label
 Private lblOptionsHdr As MSForms.Label
 
-' Tab 0: General (Identity, Elevations, Spans, Steps, Widths, CAD)
+' Tab 0: General (Identity, Elevations, Spans, Steps, Tread, Widths, CAD)
 Private lblStairName As MSForms.Label
 Private lblSectionMark As MSForms.Label
 Private lblStairType As MSForms.Label
@@ -51,6 +51,7 @@ Private lblL1Span As MSForms.Label
 Private lblL2Span As MSForms.Label
 Private lblL3Span As MSForms.Label
 Private lblStepsPair As MSForms.Label
+Private lblTreadPair As MSForms.Label
 Private lblWidthsPair As MSForms.Label
 Private lblDimStyle As MSForms.Label
 Private lblScale As MSForms.Label
@@ -65,21 +66,25 @@ Private txtFlightRunLen As MSForms.TextBox
 Private txtUpperLandingLen As MSForms.TextBox
 Private txtLowerSteps As MSForms.TextBox
 Private txtFlightSteps As MSForms.TextBox
+Private WithEvents cboTreadMode As MSForms.ComboBox
+Private txtStepTread As MSForms.TextBox
 Private txtFlightWidth As MSForms.TextBox
 Private txtLandingWidth As MSForms.TextBox
 Private WithEvents cboDimStyle As MSForms.ComboBox
 Private WithEvents cboScale As MSForms.ComboBox
 
-' Tab 1: Concrete & Support Beams (Slabs, 4 beams & stair steps; 0 = no beam)
+' Tab 1: Concrete & Support Beams (Slabs, 4 beams, outer beam alignment & stair steps; 0 = no beam)
 Private lblIncSlab As MSForms.Label
 Private lblLandSlabs As MSForms.Label
 Private lblLowBeamHdr As MSForms.Label
 Private lblLowBeamW As MSForms.Label
 Private lblLowClear As MSForms.Label
 Private lblLowDown As MSForms.Label
+Private lblLowOutAlign As MSForms.Label
 Private lblUpBeamHdr As MSForms.Label
 Private lblUpBeamW As MSForms.Label
 Private lblUpDown As MSForms.Label
+Private lblUpOutAlign As MSForms.Label
 Private lblStepMode As MSForms.Label
 Private lblHatchScale As MSForms.Label
 Private lblSupportSummary As MSForms.Label
@@ -91,9 +96,11 @@ Private txtLowOuterBeamW As MSForms.TextBox
 Private txtLowInnerBeamW As MSForms.TextBox
 Private txtLowBeamClearSpan As MSForms.TextBox
 Private txtLowBeamDownstand As MSForms.TextBox
+Private WithEvents cboLowOuterAlign As MSForms.ComboBox
 Private txtUpInnerBeamW As MSForms.TextBox
 Private txtUpOuterBeamW As MSForms.TextBox
 Private txtUpBeamDownstand As MSForms.TextBox
+Private WithEvents cboUpOuterAlign As MSForms.ComboBox
 Private WithEvents cboStepMode As MSForms.ComboBox
 Private txtHatchScale As MSForms.TextBox
 
@@ -328,9 +335,9 @@ Private Sub BuildLayout()
     mpgParams.Left = 4: mpgParams.Top = 24: mpgParams.Width = 344: mpgParams.Height = 352
     mpgParams.Font.Name = "Segoe UI": mpgParams.Font.Size = 8.5
 
-    ' Tab 0: General (Identity, Elevations, Spans, Steps, Widths, Dimension Style & Scale)
+    ' Tab 0: General (Identity, Elevations, Spans, Steps, Tread, Widths, Dimension Style & Scale)
     Set pageGen = mpgParams.Pages(0)
-    rowY = 8: rowStep = 27
+    rowY = 6: rowStep = 25
     Set txtStairName = AddLabeledText(pageGen, "Stair Name:", "txtStairName", rowY, 172, 158, "name", lblStairName)
     rowY = rowY + rowStep
     Set txtSectionMark = AddLabeledText(pageGen, "Section Mark:", "txtSectionMark", rowY, 172, 158, "mark", lblSectionMark)
@@ -349,6 +356,9 @@ Private Sub BuildLayout()
     Set txtLowerSteps = AddLabeledText(pageGen, "Neck / Flight Steps:", "txtLowerSteps", rowY, 172, 76, "steps", lblStepsPair)
     Set txtFlightSteps = AddSmallText(pageGen, "txtFlightSteps", 254, rowY, 76, "steps")
     rowY = rowY + rowStep
+    Set cboTreadMode = AddLabeledCombo(pageGen, "Tread Mode / Width (mm):", "cboTreadMode", rowY, 172, 82, lblTreadPair)
+    Set txtStepTread = AddSmallText(pageGen, "txtStepTread", 258, rowY, 72, "tread")
+    rowY = rowY + rowStep
     Set txtFlightWidth = AddLabeledText(pageGen, "Flight / Landing Width:", "txtFlightWidth", rowY, 172, 76, "width", lblWidthsPair)
     Set txtLandingWidth = AddSmallText(pageGen, "txtLandingWidth", 254, rowY, 76, "width")
     rowY = rowY + rowStep
@@ -362,33 +372,37 @@ Private Sub BuildLayout()
 
     ' Tab 1: Concrete Slabs, Support Beams (total height includes horizontal slab) & Steps
     Set pageBeam = mpgParams.Pages(1)
-    rowY = 6: rowStep = 23
+    rowY = 4: rowStep = 21
     Set txtInclinedSlab = AddLabeledText(pageBeam, "Inclined Slab Thickness:", "txtInclinedSlab", rowY, 176, 154, "slab", lblIncSlab)
     rowY = rowY + rowStep
     Set txtLowerSlab = AddLabeledText(pageBeam, "Lower / Upper Slab (mm):", "txtLowerSlab", rowY, 176, 74, "slab", lblLandSlabs)
     Set txtUpperSlab = AddSmallText(pageBeam, "txtUpperSlab", 256, rowY, 74, "slab")
-    rowY = rowY + rowStep + 2
-    Set lblLowBeamHdr = AddLabel(pageBeam, "lblLowBeamHdr", "Lower Landing Beams (0 = no beam)", 4, rowY, 326, 15, 8.5, True, CLR_NAVY)
-    rowY = rowY + 17
+    rowY = rowY + rowStep + 1
+    Set lblLowBeamHdr = AddLabel(pageBeam, "lblLowBeamHdr", "Lower Landing Beams (0 = no beam)", 4, rowY, 326, 14, 8.5, True, CLR_NAVY)
+    rowY = rowY + 15
     Set txtLowOuterBeamW = AddLabeledText(pageBeam, "Outer / Inner Beam Width:", "txtLowOuterBeamW", rowY, 176, 74, "beam", lblLowBeamW)
     Set txtLowInnerBeamW = AddSmallText(pageBeam, "txtLowInnerBeamW", 256, rowY, 74, "beam")
     rowY = rowY + rowStep
     Set txtLowBeamClearSpan = AddLabeledText(pageBeam, "Lower Clear Span (mm):", "txtLowBeamClearSpan", rowY, 176, 154, "lowclear", lblLowClear)
     rowY = rowY + rowStep
     Set txtLowBeamDownstand = AddLabeledText(pageBeam, "Lower Beam Height (mm):", "txtLowBeamDownstand", rowY, 176, 154, "beam", lblLowDown)
-    rowY = rowY + rowStep + 2
-    Set lblUpBeamHdr = AddLabel(pageBeam, "lblUpBeamHdr", "Upper Landing Beams (0 = no beam)", 4, rowY, 326, 15, 8.5, True, CLR_NAVY)
-    rowY = rowY + 17
+    rowY = rowY + rowStep
+    Set cboLowOuterAlign = AddLabeledCombo(pageBeam, "Lower Outer Beam Level:", "cboLowOuterAlign", rowY, 176, 154, lblLowOutAlign)
+    rowY = rowY + rowStep + 1
+    Set lblUpBeamHdr = AddLabel(pageBeam, "lblUpBeamHdr", "Upper Landing Beams (0 = no beam)", 4, rowY, 326, 14, 8.5, True, CLR_NAVY)
+    rowY = rowY + 15
     Set txtUpInnerBeamW = AddLabeledText(pageBeam, "Inner / Outer Beam Width:", "txtUpInnerBeamW", rowY, 176, 74, "beam", lblUpBeamW)
     Set txtUpOuterBeamW = AddSmallText(pageBeam, "txtUpOuterBeamW", 256, rowY, 74, "beam")
     rowY = rowY + rowStep
     Set txtUpBeamDownstand = AddLabeledText(pageBeam, "Upper Beam Height (mm):", "txtUpBeamDownstand", rowY, 176, 154, "beam", lblUpDown)
+    rowY = rowY + rowStep
+    Set cboUpOuterAlign = AddLabeledCombo(pageBeam, "Upper Outer Beam Level:", "cboUpOuterAlign", rowY, 176, 154, lblUpOutAlign)
     rowY = rowY + rowStep + 2
     Set cboStepMode = AddLabeledCombo(pageBeam, "Stair Steps Drawing:", "cboStepMode", rowY, 176, 154, lblStepMode)
     rowY = rowY + rowStep
     Set txtHatchScale = AddLabeledText(pageBeam, "Hatch Pattern Scale:", "txtHatchScale", rowY, 176, 154, "hatch", lblHatchScale)
-    rowY = rowY + rowStep + 4
-    Set lblSupportSummary = AddLabel(pageBeam, "lblSupportSummary", "Lower: Beam (Crossed) | Upper: Beam", 4, rowY, 326, 38, 8, False, CLR_NAVY)
+    rowY = rowY + rowStep + 2
+    Set lblSupportSummary = AddLabel(pageBeam, "lblSupportSummary", "Lower: Beam (Crossed) | Upper: Beam", 4, rowY, 326, 44, 8, False, CLR_NAVY)
     lblSupportSummary.BackStyle = 1
     lblSupportSummary.BackColor = CLR_SUMMARY_BG
     lblSupportSummary.WordWrap = True
@@ -538,6 +552,7 @@ End Sub
 Private Sub ApplyLanguage()
     Dim prevUpdating As Boolean, prevTypeIdx As Long
     Dim prevLowJointIdx As Long, prevUpJointIdx As Long, prevStepIdx As Long
+    Dim prevTreadModeIdx As Long, prevLowAlignIdx As Long, prevUpAlignIdx As Long
     prevUpdating = mUpdating
     mUpdating = True
 
@@ -569,6 +584,7 @@ Private Sub ApplyLanguage()
     lblL2Span.Caption = CSA_Tr("L2_SPAN")
     lblL3Span.Caption = CSA_Tr("L3_SPAN")
     lblStepsPair.Caption = CSA_Tr("STEPS_PAIR")
+    lblTreadPair.Caption = CSA_Tr("TREAD_PAIR")
     lblWidthsPair.Caption = CSA_Tr("WIDTHS_PAIR")
     lblDimStyle.Caption = CSA_Tr("DIMSTYLE")
     lblScale.Caption = CSA_Tr("SCALE")
@@ -579,9 +595,11 @@ Private Sub ApplyLanguage()
     lblLowBeamW.Caption = CSA_Tr("LOW_BEAM_W")
     lblLowClear.Caption = CSA_Tr("LOW_CLEAR")
     lblLowDown.Caption = CSA_Tr("LOW_DOWN")
+    lblLowOutAlign.Caption = CSA_Tr("LOW_OUT_ALIGN")
     lblUpBeamHdr.Caption = CSA_Tr("HDR_UP_BEAM")
     lblUpBeamW.Caption = CSA_Tr("UP_BEAM_W")
     lblUpDown.Caption = CSA_Tr("UP_DOWN")
+    lblUpOutAlign.Caption = CSA_Tr("UP_OUT_ALIGN")
     lblStepMode.Caption = CSA_Tr("STEP_MODE")
     lblHatchScale.Caption = CSA_Tr("HATCH_SCALE")
 
@@ -634,6 +652,27 @@ Private Sub ApplyLanguage()
     cboStairType.AddItem CSA_Tr("TYPE_1F")
     cboStairType.ListIndex = prevTypeIdx
 
+    prevTreadModeIdx = cboTreadMode.ListIndex
+    If prevTreadModeIdx < 0 Then prevTreadModeIdx = TreadModeToIndex(gCSAStair.TreadMode)
+    cboTreadMode.Clear
+    cboTreadMode.AddItem CSA_Tr("TREAD_AUTO")
+    cboTreadMode.AddItem CSA_Tr("TREAD_FIXED")
+    cboTreadMode.ListIndex = prevTreadModeIdx
+
+    prevLowAlignIdx = cboLowOuterAlign.ListIndex
+    If prevLowAlignIdx < 0 Then prevLowAlignIdx = BeamAlignToIndex(gCSAStair.LowOuterBeamAlign)
+    cboLowOuterAlign.Clear
+    cboLowOuterAlign.AddItem CSA_Tr("ALIGN_TOP")
+    cboLowOuterAlign.AddItem CSA_Tr("ALIGN_BOT")
+    cboLowOuterAlign.ListIndex = prevLowAlignIdx
+
+    prevUpAlignIdx = cboUpOuterAlign.ListIndex
+    If prevUpAlignIdx < 0 Then prevUpAlignIdx = BeamAlignToIndex(gCSAStair.UpOuterBeamAlign)
+    cboUpOuterAlign.Clear
+    cboUpOuterAlign.AddItem CSA_Tr("ALIGN_TOP")
+    cboUpOuterAlign.AddItem CSA_Tr("ALIGN_BOT")
+    cboUpOuterAlign.ListIndex = prevUpAlignIdx
+
     prevStepIdx = cboStepMode.ListIndex
     If prevStepIdx < 0 Then prevStepIdx = StepModeToIndex(gCSAStair.StepDrawMode)
     cboStepMode.Clear
@@ -651,14 +690,24 @@ Private Sub ApplyLanguage()
 
     prevUpJointIdx = cboUpperJoint.ListIndex
     If prevUpJointIdx < 0 Then prevUpJointIdx = UpperJointToIndex(gCSAStair.UpperJointMode)
+    If prevUpJointIdx > 2 Then prevUpJointIdx = 0
     cboUpperJoint.Clear
     cboUpperJoint.AddItem CSA_Tr("UP_JOINT_AUTO")
-    cboUpperJoint.AddItem CSA_Tr("UP_JOINT_STEPPED")
     cboUpperJoint.AddItem CSA_Tr("UP_JOINT_FLUSH")
     cboUpperJoint.AddItem CSA_Tr("UP_JOINT_BEAM")
     cboUpperJoint.ListIndex = prevUpJointIdx
 
     mUpdating = prevUpdating
+End Sub
+
+Private Sub AddUniqueComboItem(ByVal cb As MSForms.ComboBox, ByVal itemText As String)
+    Dim i As Long, clean As String
+    clean = Trim$(itemText)
+    If Len(clean) = 0 Then Exit Sub
+    For i = 0 To cb.ListCount - 1
+        If StrComp(CStr(cb.List(i)), clean, vbTextCompare) = 0 Then Exit Sub
+    Next i
+    cb.AddItem clean
 End Sub
 
 Private Sub LoadCadDimStyles()
@@ -667,11 +716,15 @@ Private Sub LoadCadDimStyles()
     On Error GoTo Fallback
     Set doc = CSA_CadDocument()
     For Each style In doc.DimStyles
-        cboDimStyle.AddItem CStr(style.Name)
+        AddUniqueComboItem cboDimStyle, CSA_NormalizeDimStyleName(CStr(style.Name))
     Next style
+    AddUniqueComboItem cboDimStyle, "CSA 25"
+    AddUniqueComboItem cboDimStyle, "CSA 50"
+    AddUniqueComboItem cboDimStyle, "CSA 75"
+    AddUniqueComboItem cboDimStyle, "CSA 100"
     If cboDimStyle.ListCount = 0 Then GoTo Fallback
-    preferred = GetSetting(REG_APP, REG_SECTION, "DimStyle", "")
-    If Len(preferred) = 0 Then preferred = CStr(doc.ActiveDimStyle.Name)
+    preferred = CSA_NormalizeDimStyleName(GetSetting(REG_APP, REG_SECTION, "DimStyle", ""))
+    If Len(preferred) = 0 Then preferred = CSA_NormalizeDimStyleName(CStr(doc.ActiveDimStyle.Name))
     For i = 0 To cboDimStyle.ListCount - 1
         If StrComp(CStr(cboDimStyle.List(i)), preferred, vbTextCompare) = 0 Then
             cboDimStyle.ListIndex = i
@@ -683,14 +736,16 @@ Private Sub LoadCadDimStyles()
 Fallback:
     cboDimStyle.Clear
     cboDimStyle.AddItem "CSA 25"
-    cboDimStyle.AddItem "GB 25"
+    cboDimStyle.AddItem "CSA 50"
+    cboDimStyle.AddItem "CSA 75"
+    cboDimStyle.AddItem "CSA 100"
     cboDimStyle.ListIndex = 0
 End Sub
 
 Private Sub LoadSavedPreferences(ByRef v As CSAStairInput)
     Dim savedScale As String, savedDim As String
     savedScale = GetSetting(REG_APP, REG_SECTION, "Scale", v.ScaleText)
-    savedDim = GetSetting(REG_APP, REG_SECTION, "DimStyle", "")
+    savedDim = CSA_NormalizeDimStyleName(GetSetting(REG_APP, REG_SECTION, "DimStyle", ""))
     If Len(savedScale) > 0 Then
         v.ScaleText = savedScale
         v.HatchScale = CSA_ParseScaleDenom(savedScale) / 2#
@@ -698,7 +753,7 @@ Private Sub LoadSavedPreferences(ByRef v As CSAStairInput)
     If Len(savedDim) > 0 Then
         v.DimStyleName = savedDim
     ElseIf cboDimStyle.ListIndex >= 0 Then
-        v.DimStyleName = CStr(cboDimStyle.Value)
+        v.DimStyleName = CSA_NormalizeDimStyleName(CStr(cboDimStyle.Value))
     End If
 End Sub
 
@@ -745,10 +800,12 @@ End Sub
 Public Sub OnFieldChanged(ByVal fieldKey As String)
     Dim v As CSAStairInput, tmpV As CSAStairInput, msg As String
     Dim l1Val As Double, lowOutW As Double, lowInW As Double, incVal As Double, lowStVal As Double
-    Dim nextJ36 As Double
+    Dim l2Val As Double, flStVal As Double, treadVal As Double, nextSteps As Long
+    Dim nextJ36 As Double, isFixedTread As Boolean
     If mUpdating Then Exit Sub
     mActionNotice = ""
     mActionIsError = False
+    isFixedTread = (cboTreadMode.ListIndex = 1)
 
     ' Deterministically anchor the lower inner beam at the flight joint when L1, beams, slab or neck steps change.
     ' Avoids incremental delta drift when typing multi-digit values (e.g. 1 -> 15 -> 150 -> 1500).
@@ -772,16 +829,55 @@ Public Sub OnFieldChanged(ByVal fieldKey As String)
         End If
     End If
 
-    ' Keep Plan View tread & flight riser distribution synced when elevations, L2 or steps change.
-    If fieldKey = "elev" Or fieldKey = "steps" Or fieldKey = "l2" Then
-        If TryReadForm(v, msg, (fieldKey = "elev" Or fieldKey = "steps"), False) Then
-            mUpdating = True
-            If fieldKey = "elev" Or fieldKey = "steps" Then
-                txtFlight1.Value = CStr(v.Flight1Risers)
-                txtFlight2.Value = CStr(v.Flight2Risers)
-                txtFlight3.Value = CStr(v.Flight3Risers)
+    ' Sync Tread / L2 / FlightSteps according to TreadMode ("AUTO" vs "FIXED").
+    ' Riser always auto-interpolates from FloorHeight / (LowerSteps + FlightSteps).
+    If isFixedTread Then
+        If fieldKey = "tread" Or fieldKey = "steps" Then
+            If CSA_TryParseDouble(CStr(txtStepTread.Value), treadVal) And _
+               CSA_TryParseDouble(CStr(txtFlightSteps.Value), flStVal) Then
+                If treadVal > 0# And flStVal >= 1# Then
+                    mUpdating = True
+                    txtFlightRunLen.Value = FormatTrim(treadVal * CLng(flStVal))
+                    txtTread.Value = FormatTrim(treadVal)
+                    mUpdating = False
+                End If
             End If
-            If (fieldKey = "l2" Or fieldKey = "steps") And v.FlightSteps > 0 Then
+        ElseIf fieldKey = "l2" Then
+            If CSA_TryParseDouble(CStr(txtFlightRunLen.Value), l2Val) And _
+               CSA_TryParseDouble(CStr(txtStepTread.Value), treadVal) Then
+                If l2Val > 0# And treadVal > 0# Then
+                    nextSteps = CLng(Round(l2Val / treadVal, 0))
+                    If nextSteps < 1 Then nextSteps = 1
+                    mUpdating = True
+                    txtFlightSteps.Value = CStr(nextSteps)
+                    txtTread.Value = FormatTrim(treadVal)
+                    mUpdating = False
+                End If
+            End If
+        End If
+    Else
+        If fieldKey = "l2" Or fieldKey = "steps" Then
+            If CSA_TryParseDouble(CStr(txtFlightRunLen.Value), l2Val) And _
+               CSA_TryParseDouble(CStr(txtFlightSteps.Value), flStVal) Then
+                If l2Val > 0# And flStVal >= 1# Then
+                    mUpdating = True
+                    txtStepTread.Value = FormatTrim(l2Val / CDbl(CLng(flStVal)))
+                    txtTread.Value = FormatTrim(l2Val / CDbl(CLng(flStVal)))
+                    mUpdating = False
+                End If
+            End If
+        End If
+    End If
+
+    ' Keep Plan View flight riser distribution synced when elevations, steps, L2 or tread change.
+    If fieldKey = "elev" Or fieldKey = "steps" Or fieldKey = "l2" Or fieldKey = "tread" Then
+        If TryReadForm(v, msg, (fieldKey = "elev" Or fieldKey = "steps" Or fieldKey = "l2" Or fieldKey = "tread"), False) Then
+            mUpdating = True
+            txtFlight1.Value = CStr(v.Flight1Risers)
+            txtFlight2.Value = CStr(v.Flight2Risers)
+            txtFlight3.Value = CStr(v.Flight3Risers)
+            If Not isFixedTread And v.FlightSteps > 0 Then
+                txtStepTread.Value = FormatTrim(v.FlightRunLen / CDbl(v.FlightSteps))
                 txtTread.Value = FormatTrim(v.FlightRunLen / CDbl(v.FlightSteps))
             End If
             mUpdating = False
@@ -790,8 +886,8 @@ Public Sub OnFieldChanged(ByVal fieldKey As String)
 
     If fieldKey = "plan" Then
         EnsurePreviewTabFor "PLAN"
-    ElseIf fieldKey = "l1" Or fieldKey = "l2" Or fieldKey = "l3" Or fieldKey = "slab" Or _
-           fieldKey = "beam" Or fieldKey = "lowclear" Or fieldKey = "hatch" Or _
+    ElseIf fieldKey = "l1" Or fieldKey = "l2" Or fieldKey = "l3" Or fieldKey = "tread" Or _
+           fieldKey = "slab" Or fieldKey = "beam" Or fieldKey = "lowclear" Or fieldKey = "hatch" Or _
            fieldKey = "rebar" Or fieldKey = "disp" Then
         EnsurePreviewTabFor "SECTION"
     End If
@@ -829,8 +925,18 @@ End Sub
 Private Sub UpdateSummaryBar(ByRef v As CSAStairInput, ByVal valid As Boolean, ByVal msg As String)
     Dim totalSteps As Long, totalSpan As Double, treadMm As Double
     totalSteps = v.LowerSteps + v.FlightSteps
-    totalSpan = v.LowerLandingLen + v.FlightRunLen + v.UpperLandingLen
-    If v.FlightSteps > 0 Then treadMm = v.FlightRunLen / CDbl(v.FlightSteps) Else treadMm = v.Tread
+    If v.StairType = CSA_TYPE_SINGLE_FLIGHT Then
+        totalSpan = v.FlightRunLen + v.UpperLandingLen
+    Else
+        totalSpan = v.LowerLandingLen + v.FlightRunLen + v.UpperLandingLen
+    End If
+    If UCase$(Trim$(v.TreadMode)) = "FIXED" And v.Tread > 0# Then
+        treadMm = v.Tread
+    ElseIf v.FlightSteps > 0 Then
+        treadMm = v.FlightRunLen / CDbl(v.FlightSteps)
+    Else
+        treadMm = v.Tread
+    End If
     lblSummary.Caption = CStr(totalSteps) & " " & CSA_Tr("PV_RISERS") & _
                          " (" & CStr(v.LowerSteps) & "+" & CStr(v.FlightSteps) & ")  |  " & _
                          CSA_Tr("PV_RISE") & " " & FormatTrim(v.Riser) & "  |  " & _
@@ -878,9 +984,10 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.UpperLandingLen = ParseUiDouble(CStr(txtUpperLandingLen.Value))
     v.LowerSteps = CLng(txtLowerSteps.Value)
     v.FlightSteps = CLng(txtFlightSteps.Value)
+    v.TreadMode = IndexToTreadMode(cboTreadMode.ListIndex)
     v.FlightWidthMm = ParseUiDouble(CStr(txtFlightWidth.Value))
     v.LandingWidthMm = ParseUiDouble(CStr(txtLandingWidth.Value))
-    v.DimStyleName = CStr(cboDimStyle.Value)
+    v.DimStyleName = CSA_NormalizeDimStyleName(CStr(cboDimStyle.Value))
     v.ScaleText = CStr(cboScale.Value)
 
     ' Tab 1: Concrete Slabs, Support Beams & Stair Steps
@@ -891,9 +998,11 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.LowInnerBeamW = ParseUiDouble(CStr(txtLowInnerBeamW.Value))
     v.LowBeamClearSpan = ParseUiDouble(CStr(txtLowBeamClearSpan.Value))
     v.LowBeamDownstand = ParseUiDouble(CStr(txtLowBeamDownstand.Value))
+    v.LowOuterBeamAlign = IndexToBeamAlign(cboLowOuterAlign.ListIndex)
     v.UpInnerBeamW = ParseUiDouble(CStr(txtUpInnerBeamW.Value))
     v.UpOuterBeamW = ParseUiDouble(CStr(txtUpOuterBeamW.Value))
     v.UpBeamDownstand = ParseUiDouble(CStr(txtUpBeamDownstand.Value))
+    v.UpOuterBeamAlign = IndexToBeamAlign(cboUpOuterAlign.ListIndex)
     v.StepDrawMode = IndexToStepMode(cboStepMode.ListIndex)
     v.HatchScale = ParseUiDouble(CStr(txtHatchScale.Value))
 
@@ -941,7 +1050,11 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     Else
         v.Riser = 0#
     End If
-    v.Tread = ParseUiDouble(CStr(txtTread.Value))
+    If UCase$(v.TreadMode) = "FIXED" Then
+        v.Tread = ParseUiDouble(CStr(txtStepTread.Value))
+    Else
+        v.Tread = ParseUiDouble(CStr(txtTread.Value))
+    End If
     v.Landing = ParseUiDouble(CStr(txtLanding.Value))
     v.WellGap = ParseUiDouble(CStr(txtWellGap.Value))
     v.StartDirection = CStr(cboDirection.Value)
@@ -972,7 +1085,7 @@ ParseError:
 End Function
 
 Private Sub WriteForm(ByRef v As CSAStairInput)
-    Dim prevUpdating As Boolean
+    Dim prevUpdating As Boolean, treadShow As Double
     prevUpdating = mUpdating
     mUpdating = True
 
@@ -987,9 +1100,18 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtUpperLandingLen.Value = FormatTrim(v.UpperLandingLen)
     txtLowerSteps.Value = CStr(v.LowerSteps)
     txtFlightSteps.Value = CStr(v.FlightSteps)
+    cboTreadMode.ListIndex = TreadModeToIndex(v.TreadMode)
+    If UCase$(Trim$(v.TreadMode)) = "FIXED" And v.Tread > 0# Then
+        treadShow = v.Tread
+    ElseIf v.FlightSteps > 0 Then
+        treadShow = v.FlightRunLen / CDbl(v.FlightSteps)
+    Else
+        treadShow = v.Tread
+    End If
+    txtStepTread.Value = FormatTrim(treadShow)
     txtFlightWidth.Value = FormatTrim(v.FlightWidthMm)
     txtLandingWidth.Value = FormatTrim(v.LandingWidthMm)
-    SelectComboValue cboDimStyle, v.DimStyleName
+    SelectComboValue cboDimStyle, CSA_NormalizeDimStyleName(v.DimStyleName)
     SelectComboValue cboScale, v.ScaleText
 
     ' Tab 1: Concrete, Beams & Steps
@@ -1000,9 +1122,11 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtLowInnerBeamW.Value = FormatTrim(v.LowInnerBeamW)
     txtLowBeamClearSpan.Value = FormatTrim(v.LowBeamClearSpan)
     txtLowBeamDownstand.Value = FormatTrim(v.LowBeamDownstand)
+    cboLowOuterAlign.ListIndex = BeamAlignToIndex(v.LowOuterBeamAlign)
     txtUpInnerBeamW.Value = FormatTrim(v.UpInnerBeamW)
     txtUpOuterBeamW.Value = FormatTrim(v.UpOuterBeamW)
     txtUpBeamDownstand.Value = FormatTrim(v.UpBeamDownstand)
+    cboUpOuterAlign.ListIndex = BeamAlignToIndex(v.UpOuterBeamAlign)
     cboStepMode.ListIndex = StepModeToIndex(v.StepDrawMode)
     txtHatchScale.Value = FormatTrim(IIf(v.HatchScale > 0#, v.HatchScale, CSA_ParseScaleDenom(v.ScaleText) / 2#))
     lblSupportSummary.Caption = CSA_SupportLabel(v) & vbCrLf & CSA_Tr("HINT_REBAR_TAB")
@@ -1042,7 +1166,7 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtFlight1.Value = CStr(v.Flight1Risers)
     txtFlight2.Value = CStr(v.Flight2Risers)
     txtFlight3.Value = CStr(v.Flight3Risers)
-    txtTread.Value = FormatTrim(v.Tread)
+    txtTread.Value = FormatTrim(treadShow)
     txtLanding.Value = FormatTrim(v.Landing)
     txtWellGap.Value = FormatTrim(v.WellGap)
     SelectComboValue cboDirection, v.StartDirection
@@ -1057,17 +1181,26 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
 End Sub
 
 Private Sub UpdateFlightEnableState()
-    Dim st As String
+    Dim st As String, isSingle As Boolean
     st = IndexToStairType(cboStairType.ListIndex)
-    txtFlight2.Enabled = (st <> CSA_TYPE_SINGLE_FLIGHT)
+    isSingle = (st = CSA_TYPE_SINGLE_FLIGHT)
+    txtFlight2.Enabled = (Not isSingle)
     txtFlight3.Enabled = (st = CSA_TYPE_THREE_FLIGHT)
-    txtWellGap.Enabled = (st <> CSA_TYPE_SINGLE_FLIGHT)
+    txtWellGap.Enabled = (Not isSingle)
+    txtLowerLandingLen.Enabled = (Not isSingle)
+    txtLowOuterBeamW.Enabled = (Not isSingle)
+    txtLowBeamClearSpan.Enabled = (Not isSingle)
+    cboLowOuterAlign.Enabled = (Not isSingle)
+    chkLowerLandBars.Enabled = (Not isSingle)
+    chkLowerLandDots.Enabled = (Not isSingle)
+    cboLowerJoint.Enabled = (Not isSingle)
+    txtStepTread.Enabled = (cboTreadMode.ListIndex = 1)
 End Sub
 
 Private Sub SavePreferences(ByRef v As CSAStairInput)
     On Error Resume Next
     SaveSetting REG_APP, REG_SECTION, "Scale", v.ScaleText
-    SaveSetting REG_APP, REG_SECTION, "DimStyle", v.DimStyleName
+    SaveSetting REG_APP, REG_SECTION, "DimStyle", CSA_NormalizeDimStyleName(v.DimStyleName)
     SaveSetting REG_APP, REG_SECTION, "Language", CSA_CurrentLang()
 End Sub
 
@@ -1107,6 +1240,30 @@ Private Function IndexToStairType(ByVal idx As Long) As String
     End Select
 End Function
 
+Private Function TreadModeToIndex(ByVal modeText As String) As Long
+    If UCase$(Trim$(modeText)) = "FIXED" Then
+        TreadModeToIndex = 1
+    Else
+        TreadModeToIndex = 0
+    End If
+End Function
+
+Private Function IndexToTreadMode(ByVal idx As Long) As String
+    If idx = 1 Then IndexToTreadMode = "FIXED" Else IndexToTreadMode = "AUTO"
+End Function
+
+Private Function BeamAlignToIndex(ByVal alignText As String) As Long
+    If UCase$(Trim$(alignText)) = "BOTTOM" Then
+        BeamAlignToIndex = 1
+    Else
+        BeamAlignToIndex = 0
+    End If
+End Function
+
+Private Function IndexToBeamAlign(ByVal idx As Long) As String
+    If idx = 1 Then IndexToBeamAlign = "BOTTOM" Else IndexToBeamAlign = "TOP"
+End Function
+
 Private Function StepModeToIndex(ByVal modeText As String) As Long
     Select Case UCase$(Trim$(modeText))
         Case "RC": StepModeToIndex = 1
@@ -1137,18 +1294,16 @@ End Function
 
 Private Function UpperJointToIndex(ByVal modeText As String) As Long
     Select Case UCase$(Trim$(modeText))
-        Case "STEPPEDNECK": UpperJointToIndex = 1
-        Case "FLUSH": UpperJointToIndex = 2
-        Case "BEAMDROP": UpperJointToIndex = 3
+        Case "FLUSH", "STEPPEDNECK": UpperJointToIndex = 1
+        Case "BEAMDROP": UpperJointToIndex = 2
         Case Else: UpperJointToIndex = 0
     End Select
 End Function
 
 Private Function IndexToUpperJoint(ByVal idx As Long) As String
     Select Case idx
-        Case 1: IndexToUpperJoint = "SteppedNeck"
-        Case 2: IndexToUpperJoint = "Flush"
-        Case 3: IndexToUpperJoint = "BeamDrop"
+        Case 1: IndexToUpperJoint = "Flush"
+        Case 2: IndexToUpperJoint = "BeamDrop"
         Case Else: IndexToUpperJoint = "Auto"
     End Select
 End Function
@@ -1182,7 +1337,47 @@ Private Sub cboStairType_Change()
         txtFlight3.Value = CStr(v.Flight3Risers)
         mUpdating = False
     End If
-    EnsurePreviewTabFor "PLAN"
+    RefreshPreview
+End Sub
+
+Private Sub cboTreadMode_Change()
+    Dim l2Val As Double, flStVal As Double, treadVal As Double
+    If mUpdating Then Exit Sub
+    UpdateFlightEnableState
+    If cboTreadMode.ListIndex = 1 Then
+        If CSA_TryParseDouble(CStr(txtStepTread.Value), treadVal) And _
+           CSA_TryParseDouble(CStr(txtFlightSteps.Value), flStVal) Then
+            If treadVal > 0# And flStVal >= 1# Then
+                mUpdating = True
+                txtFlightRunLen.Value = FormatTrim(treadVal * CLng(flStVal))
+                txtTread.Value = FormatTrim(treadVal)
+                mUpdating = False
+            End If
+        End If
+    Else
+        If CSA_TryParseDouble(CStr(txtFlightRunLen.Value), l2Val) And _
+           CSA_TryParseDouble(CStr(txtFlightSteps.Value), flStVal) Then
+            If l2Val > 0# And flStVal >= 1# Then
+                mUpdating = True
+                txtStepTread.Value = FormatTrim(l2Val / CDbl(CLng(flStVal)))
+                txtTread.Value = FormatTrim(l2Val / CDbl(CLng(flStVal)))
+                mUpdating = False
+            End If
+        End If
+    End If
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
+End Sub
+
+Private Sub cboLowOuterAlign_Change()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
+End Sub
+
+Private Sub cboUpOuterAlign_Change()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
     RefreshPreview
 End Sub
 
@@ -1193,9 +1388,21 @@ Private Sub cboStepMode_Change()
 End Sub
 
 Private Sub cboScale_Change()
+    Dim denom As Double, curDim As String, targetDim As String, i As Long
     If mUpdating Then Exit Sub
+    denom = CSA_ParseScaleDenom(CStr(cboScale.Value))
     mUpdating = True
-    txtHatchScale.Value = FormatTrim(CSA_ParseScaleDenom(CStr(cboScale.Value)) / 2#)
+    txtHatchScale.Value = FormatTrim(denom / 2#)
+    curDim = UCase$(Trim$(CStr(cboDimStyle.Value)))
+    If Left$(curDim, 4) = "CSA " Or curDim = "CSA" Then
+        targetDim = "CSA " & CStr(CLng(denom))
+        For i = 0 To cboDimStyle.ListCount - 1
+            If StrComp(CStr(cboDimStyle.List(i)), targetDim, vbTextCompare) = 0 Then
+                cboDimStyle.ListIndex = i
+                Exit For
+            End If
+        Next i
+    End If
     mUpdating = False
     RefreshPreview
 End Sub

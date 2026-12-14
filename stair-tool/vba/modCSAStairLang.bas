@@ -228,6 +228,16 @@ Private Function TranslateEn(ByVal key As String) As String
         Case "CAD_TITLE_SEC": TranslateEn = "SECTION "
         Case "CAD_TITLE_PLAN": TranslateEn = "STAIR PLAN "
         Case "CAD_SCALE_PREFIX": TranslateEn = "SCALE: "
+        Case "TREAD_PAIR": TranslateEn = "Tread Mode / Width (mm):"
+        Case "TREAD_AUTO": TranslateEn = "Auto"
+        Case "TREAD_FIXED": TranslateEn = "Fixed"
+        Case "LOW_OUT_ALIGN": TranslateEn = "Lower Outer Beam Align:"
+        Case "UP_OUT_ALIGN": TranslateEn = "Upper Outer Beam Align:"
+        Case "ALIGN_TOP": TranslateEn = "Top flush (Downstand)"
+        Case "ALIGN_BOT": TranslateEn = "Bottom flush (Upstand)"
+        Case "SUP_SINGLE_BEAM": TranslateEn = "Starter beam"
+        Case "SUP_SINGLE_SLAB": TranslateEn = "Floor slab"
+        Case "ERR_SPANS_1F": TranslateEn = "Flight run (L2) and upper landing (L3) must be positive."
         Case Else: TranslateEn = key
     End Select
 End Function
@@ -295,9 +305,9 @@ Private Function TranslateVi(ByVal key As String) As String
         Case "UP_JOINT": TranslateVi = "Ki" & ChrW$(&H1EC3) & "u neo n" & ChrW$(&H00FA) & "t giao tr" & ChrW$(&H00EA) & "n:"
         Case "JOINT_CROSSED": TranslateVi = "B" & ChrW$(&H1EBB) & " neo xen k" & ChrW$(&H1EBD)
         Case "JOINT_BEAM": TranslateVi = "Neo xu" & ChrW$(&H1ED1) & "ng d" & ChrW$(&H1EA7) & "m"
-        Case "UP_JOINT_AUTO": TranslateVi = "T" & ChrW$(&H1EF1) & " " & ChrW$(&H0111) & ChrW$(&H1ED9) & "ng (D" & ChrW$(&H1EA7) & "m / C" & ChrW$(&H1ED5) & ")"
+        Case "UP_JOINT_AUTO": TranslateVi = "T" & ChrW$(&H1EF1) & " " & ChrW$(&H0111) & ChrW$(&H1ED9) & "ng (D" & ChrW$(&H1EA7) & "m / Ph" & ChrW$(&H1EB3) & "ng)"
         Case "UP_JOINT_STEPPED": TranslateVi = "B" & ChrW$(&H1EBB) & " th" & ChrW$(&H00E9) & "p v" & ChrW$(&H1EDB) & "i c" & ChrW$(&H1ED5) & " gi" & ChrW$(&H1EAD) & "t c" & ChrW$(&H1EA5) & "p"
-        Case "UP_JOINT_FLUSH": TranslateVi = "C" & ChrW$(&H1ED5) & " kh" & ChrW$(&H00F4) & "ng gi" & ChrW$(&H1EAD) & "t (n" & ChrW$(&H00FA) & "t ph" & ChrW$(&H1EB3) & "ng)"
+        Case "UP_JOINT_FLUSH": TranslateVi = "N" & ChrW$(&H00FA) & "t ph" & ChrW$(&H1EB3) & "ng (kh" & ChrW$(&H00F4) & "ng d" & ChrW$(&H1EA7) & "m)"
         Case "UP_JOINT_BEAM": TranslateVi = "Neo v" & ChrW$(&H00E0) & "o d" & ChrW$(&H1EA7) & "m tr" & ChrW$(&H00EA) & "n"
         Case "OPT_UP_BARS": TranslateVi = "Th" & ChrW$(&H00E9) & "p d" & ChrW$(&H1ECD) & "c chi" & ChrW$(&H1EBF) & "u ngh" & ChrW$(&H1EC9) & " tr" & ChrW$(&H00EA) & "n"
         Case "OPT_LOW_BARS": TranslateVi = "Th" & ChrW$(&H00E9) & "p d" & ChrW$(&H1ECD) & "c chi" & ChrW$(&H1EBF) & "u ngh" & ChrW$(&H1EC9) & " d" & ChrW$(&H01B0) & ChrW$(&H1EDB) & "i"
@@ -426,6 +436,16 @@ Private Function TranslateVi(ByVal key As String) As String
         Case "CAD_TITLE_SEC": TranslateVi = "M" & ChrW$(&H1EB6) & "T C" & ChrW$(&H1EAE) & "T "
         Case "CAD_TITLE_PLAN": TranslateVi = "M" & ChrW$(&H1EB6) & "T B" & ChrW$(&H1EB0) & "NG THANG "
         Case "CAD_SCALE_PREFIX": TranslateVi = "TL: "
+        Case "TREAD_PAIR": TranslateVi = "B" & ChrW$(&H1EC1) & " r" & ChrW$(&H1ED9) & "ng b" & ChrW$(&H1EAD) & "c (mm):"
+        Case "TREAD_AUTO": TranslateVi = "T" & ChrW$(&H1EF1) & " n" & ChrW$(&H1ED9) & "i suy"
+        Case "TREAD_FIXED": TranslateVi = "C" & ChrW$(&H1ED1) & " " & ChrW$(&H0111) & ChrW$(&H1ECB) & "nh"
+        Case "LOW_OUT_ALIGN": TranslateVi = "Cote d" & ChrW$(&H1EA7) & "m bi" & ChrW$(&H00EA) & "n d" & ChrW$(&H01B0) & ChrW$(&H1EDB) & "i:"
+        Case "UP_OUT_ALIGN": TranslateVi = "Cote d" & ChrW$(&H1EA7) & "m bi" & ChrW$(&H00EA) & "n tr" & ChrW$(&H00EA) & "n:"
+        Case "ALIGN_TOP": TranslateVi = "M" & ChrW$(&H00E9) & "p tr" & ChrW$(&H00EA) & "n = " & ChrW$(&H0110) & ChrW$(&H1EC9) & "nh b" & ChrW$(&H1EA3) & "n"
+        Case "ALIGN_BOT": TranslateVi = "M" & ChrW$(&H00E9) & "p d" & ChrW$(&H01B0) & ChrW$(&H1EDB) & "i = " & ChrW$(&H0110) & ChrW$(&H00E1) & "y b" & ChrW$(&H1EA3) & "n"
+        Case "SUP_SINGLE_BEAM": TranslateVi = "D" & ChrW$(&H1EA7) & "m ch" & ChrW$(&H00E2) & "n thang"
+        Case "SUP_SINGLE_SLAB": TranslateVi = "S" & ChrW$(&H00E0) & "n t" & ChrW$(&H1EA7) & "ng d" & ChrW$(&H01B0) & ChrW$(&H1EDB) & "i"
+        Case "ERR_SPANS_1F": TranslateVi = "Chi" & ChrW$(&H1EC1) & "u d" & ChrW$(&H00E0) & "i v" & ChrW$(&H1EBF) & " (L2) v" & ChrW$(&H00E0) & " chi" & ChrW$(&H1EBF) & "u ngh" & ChrW$(&H1EC9) & " tr" & ChrW$(&H00EA) & "n (L3) ph" & ChrW$(&H1EA3) & "i l" & ChrW$(&H1EDB) & "n h" & ChrW$(&H01A1) & "n 0."
         Case Else: TranslateVi = TranslateEn(key)
     End Select
 End Function

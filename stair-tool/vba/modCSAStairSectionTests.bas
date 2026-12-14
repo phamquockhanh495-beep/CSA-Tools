@@ -207,25 +207,27 @@ Public Sub CSA_TestSectionParity()
     RequireClose upTopPoly.ys(0), 1819#, 0.02, "TH1 UpTop upper outer beam bent-down Y"
     RequireClose upBotPoly.ys(0), 1829#, 0.02, "TH1 UpBot upper outer beam bent-down Y"
 
-    ' 4. TH3: Upper stepped neck + 250 mm total upper outer beam (150 slab + 100 drop)
+    ' 4. Upper stepped neck is DISABLED per construction practice: legacy "SteppedNeck" resolves to "Flush"
+    '    with zero upper neck stirrups even when DrawNeckStirrups=True.
     v.UpperLandingLen = 1200#: v.UpInnerBeamW = 0#: v.UpBeamDownstand = 250#
-    v.UpperJointMode = "SteppedNeck"
-    RequireSec CSA_SupportLabel(v) = "Lower: Beam (Crossed) | Upper: Stepped neck", "TH3 label mismatch."
-    RequireSec CSA_ValidateSectionPreflight(v, issue), "TH3 preflight failed: " & issue
+    v.UpperJointMode = "SteppedNeck": v.DrawNeckStirrups = True
+    RequireSec CSA_SupportLabel(v) = "Lower: Beam (Crossed) | Upper: Flush joint", "Disabled upper stepped neck must resolve to Flush joint."
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "Upper flush preflight failed: " & issue
     CSA_BuildSectionModel v, m
+    foundNeckTie = 0
+    For i = 0 To m.polyCount - 1
+        If m.polys(i).closed And m.polys(i).ptCount = 8 And m.polys(i).layerName = CSA_LAYER_TIE Then
+            foundNeckTie = foundNeckTie + 1
+        End If
+    Next i
+    RequireSec foundNeckTie = 0, "Upper neck stirrup must never be created (LowerSteps=0 -> 0 ties expected)."
     botPoly = m.polys(1)
     upBotPoly = m.polys(5)
     upTopPoly = m.polys(6)
-    RequireClose botPoly.xs(2), 5185#, 0.02, "TH3 FlBot stepped neck vertical leg X"
-    RequireClose botPoly.ys(3), 2085#, 0.02, "TH3 FlBot stepped neck horizontal Y (yUpBot + 20)"
-    RequireClose botPoly.xs(4), 5545#, 0.02, "TH3 FlBot stepped neck horizontal tip X"
-    RequireClose upTopPoly.xs(2), 5015#, 0.02, "TH3 UpTop stepped neck riser leg X"
-    RequireClose upTopPoly.ys(3), 1936.3794, 0.02, "TH3 UpTop stepped neck mid-waist knee Y"
-    RequireClose upTopPoly.xs(4), 4835.7381, 0.02, "TH3 UpTop stepped neck diagonal tip X"
-    RequireClose upTopPoly.ys(0), 1980#, 0.02, "TH3 UpTop 250mm outer beam bent-down Y"
-    RequireClose upBotPoly.ys(0), 1990#, 0.02, "TH3 UpBot 250mm outer beam bent-down Y"
+    RequireClose upTopPoly.ys(0), 1980#, 0.02, "UpTop 250mm outer beam bent-down Y"
+    RequireClose upBotPoly.ys(0), 1990#, 0.02, "UpBot 250mm outer beam bent-down Y"
 
-    ' 5. TH4: Upper flush joint ("Co thang khong giat, noi vao chieu nghi")
+    ' 5. TH4: Upper flush joint ("Nut phang, noi vao chieu nghi")
     v.UpperJointMode = "Flush"
     RequireSec CSA_SupportLabel(v) = "Lower: Beam (Crossed) | Upper: Flush joint", "Flush label mismatch."
     RequireSec CSA_ValidateSectionPreflight(v, issue), "Flush preflight failed: " & issue
@@ -264,9 +266,9 @@ Public Sub CSA_TestSectionParity()
     RequireSec m.stepHatchCount = v.FlightSteps - 1, "BRICK steps must create FlightSteps-1 closed hatch triangles."
     RequireSec m.stepHatches(0).layerName = CSA_LAYER_HATCH And m.stepHatches(0).ptCount = 3, "BRICK step triangles must use 05-CSA-Hatch."
 
-    ' 7b. Lower landing bottom callouts sit inside clear span (isRight=False) & lower neck callouts sit on RIGHT (isRight=True)
-    RequireSec m.callouts(2).isRight = False, "Lower landing bottom bar callout must point LEFT inside clear span."
-    RequireSec m.callouts(7).isRight = False, "Lower landing bottom dot callout must point LEFT inside clear span."
+    ' 7b. Lower landing bottom callouts point RIGHT (symmetric & opposite to top) & lower neck callouts sit on RIGHT
+    RequireSec m.callouts(2).isRight = True, "Lower landing bottom bar callout must point RIGHT (opposite to top)."
+    RequireSec m.callouts(7).isRight = True, "Lower landing bottom dot callout must point RIGHT (opposite to top)."
     For i = 0 To m.calloutCount - 1
         If m.callouts(i).barSpecText = "4%%C8" Then
             RequireSec m.callouts(i).isRight = True, "Lower neck 4%%C8 callout must sit on RIGHT of neck."
@@ -278,7 +280,7 @@ Public Sub CSA_TestSectionParity()
     RequireSec Not CSA_ValidateSectionPreflight(v, issue), "HatchScale <= 0 must fail preflight."
 
     ' 8. Beamless lower neck (LowerSteps=2, LowInnerBeamW=0): 4-bar crossed neck anchorage,
-    '    zero lower landing dots inside neck, plus neck ties + 4%%C8 on both necks
+    '    zero lower landing dots inside neck, plus LOWER neck tie + 4%%C8 ONLY (never upper neck!)
     v = CSA_DefaultInput()
     v.LowInnerBeamW = 0#: v.LowBeamClearSpan = CSA_AutoLowerClearSpan(v)
     v.UpInnerBeamW = 0#: v.UpperJointMode = "Flush"
@@ -310,17 +312,52 @@ Public Sub CSA_TestSectionParity()
             foundNeckTie = foundNeckTie + 1
         End If
     Next i
-    RequireSec foundNeckTie = 2, "Expected 2 rounded neck stirrups on 19-CSA-Tie, got " & CStr(foundNeckTie)
+    RequireSec foundNeckTie = 1, "Expected 1 rounded neck stirrup (LOWER neck only; upper disabled), got " & CStr(foundNeckTie)
     For i = 0 To m.calloutCount - 1
         If m.callouts(i).barSpecText = "4%%C8" Then found4d8 = True
     Next i
     RequireSec found4d8, "Missing 4%%C8 neck corner bar callout."
 
+    ' 9. Single Flight (CSA_TYPE_SINGLE_FLIGHT) + Upstand upper outer beam (UpOuterBeamAlign="BOTTOM")
+    '    + GB->CSA DimStyle normalization
+    RequireSec CSA_NormalizeDimStyleName("GB 25") = "CSA 25", "GB 25 must normalize to CSA 25."
+    RequireSec CSA_NormalizeDimStyleName("GB50") = "CSA50", "GB50 must normalize to CSA50."
+    v = CSA_DefaultInput()
+    v.StairType = CSA_TYPE_SINGLE_FLIGHT
+    v.LowerSteps = 0
+    v.LowInnerBeamW = 200#: v.LowBeamDownstand = 400#
+    v.UpInnerBeamW = 0#: v.UpOuterBeamW = 200#: v.UpBeamDownstand = 400#
+    v.UpOuterBeamAlign = "BOTTOM"
+    v.UpperJointMode = "Flush"
+    v.DrawEndHooks = False
+    RequireSec CSA_SupportLabel(v) = "Lower: Starter beam | Upper: Flush joint", "Single flight starter beam label mismatch."
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "Single flight + upstand beam preflight failed: " & issue
+    CSA_BuildSectionModel v, m
+    RequireSec m.beamHatchCount = 2, "Expected 2 beam hatches (starter beam + upper upstand beam), got " & CStr(m.beamHatchCount)
+    botPoly = m.polys(1)
+    topPoly = m.polys(2)
+    upBotPoly = m.polys(3)
+    upTopPoly = m.polys(4)
+    RequireClose topPoly.xs(0), 15#, 0.02, "Single flight FlTop starter beam leg X"
+    RequireClose botPoly.xs(0), 30#, 0.02, "Single flight FlBot starter beam leg X (15 mm right of FlTop)"
+    RequireClose upBotPoly.xs(0), v.FlightRunLen + v.UpperLandingLen - 15#, 0.02, "Upstand UpBot outer leg X"
+    RequireSec upBotPoly.ys(0) > v.FloorHeight + 100#, "Upstand UpBot must bend UP above upper slab top."
+    RequireClose upTopPoly.xs(0), v.FlightRunLen + v.UpperLandingLen - 30#, 0.02, "Upstand UpTop inner leg X (15 mm inward)"
+    RequireSec upTopPoly.ys(0) > v.FloorHeight + 100#, "Upstand UpTop must bend UP above upper slab top."
+    For i = 0 To m.dotCount - 1
+        RequireSec m.dots(i).cy >= -v.InclinedSlab, "Single flight must not place lower landing dots."
+    Next i
+
+    ' 9b. Single Flight anchored into lower floor slab (LowInnerBeamW = 0)
+    v.LowInnerBeamW = 0#
+    RequireSec CSA_SupportLabel(v) = "Lower: Floor slab | Upper: Flush joint", "Single flight floor slab label mismatch."
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "Single flight floor slab preflight failed: " & issue
+
     CSA_SetLanguage prevLang
     MsgBox "100% UI Section & Joint Detailing parity tests PASSED!" & vbCrLf & _
-           "- Lower-neck 4-bar crossed anchorage (with & without beam) & neck-excluded landing dots verified" & vbCrLf & _
-           "- Exact steps on raw(2)->raw(3), AR-B88 brick triangles, 10 mm dot offset & editable HatchScale verified" & vbCrLf & _
-           "- Equator bubble callouts, 2-pt horizontal dot leaders, TH1-TH4 & bilingual EN/VI verified", _
+           "- Lower-neck 4-bar anchorage verified; upper stepped neck & upper neck stirrup disabled" & vbCrLf & _
+           "- Single-Flight section (starter beam & floor slab) + Top/Bottom-flush outer beams verified" & vbCrLf & _
+           "- Symmetric landing callouts, Auto/Fixed tread, CSA DimStyle & bilingual EN/VI verified", _
            vbInformation, "CSA Section Parity Test"
     Exit Sub
 

@@ -261,10 +261,21 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
             winMinY = rawCheck(13).Y - 380#
             winMaxY = rawCheck(4).Y + 260#
         Case "OUTER"
-            winMinX = rawCheck(0).X - 180#
-            winMaxX = rawCheck(0).X + 960#
-            winMinY = rawCheck(22).Y - 160#
-            winMaxY = rawCheck(0).Y + 280#
+            If v.StairType = CSA_TYPE_SINGLE_FLIGHT Then
+                winMinX = rawCheck(5).X - 960#
+                winMaxX = rawCheck(5).X + 180#
+                winMinY = rawCheck(6).Y - 180#
+                winMaxY = m.maxY + 220#
+            Else
+                winMinX = rawCheck(0).X - 180#
+                winMaxX = rawCheck(0).X + 960#
+                winMinY = rawCheck(22).Y - 160#
+                If UCase$(Trim$(v.LowOuterBeamAlign)) = "BOTTOM" And v.LowBeamDownstand > v.LowerSlab Then
+                    winMaxY = rawCheck(0).Y + (v.LowBeamDownstand - v.LowerSlab) + 180#
+                Else
+                    winMaxY = rawCheck(0).Y + 280#
+                End If
+            End If
         Case Else
             winMinX = m.minX: winMaxX = m.maxX
             winMinY = m.minY: winMaxY = m.maxY
@@ -399,8 +410,10 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
         If Not compact Then
             y1 = CLng(oy - m.maxY * sc) - 10
             If y1 < vTop + 34 Then y1 = vTop + 34
-            DrawDimH canvas, CLng(ox + rawCheck(0).X * sc), CLng(ox + rawCheck(1).X * sc), y1, _
-                     "L1=" & Format$(v.LowerLandingLen, "0")
+            If v.StairType <> CSA_TYPE_SINGLE_FLIGHT And (rawCheck(1).X - rawCheck(0).X) > 1# Then
+                DrawDimH canvas, CLng(ox + rawCheck(0).X * sc), CLng(ox + rawCheck(1).X * sc), y1, _
+                         "L1=" & Format$(v.LowerLandingLen, "0")
+            End If
             If v.DrawStepCounts And v.FlightSteps > 0 Then
                 stepLabel = "L2=" & Format$(v.FlightRunLen, "0") & " (" & CStr(v.FlightSteps) & "x" & _
                             Replace(Format$(v.FlightRunLen / CDbl(v.FlightSteps), "0.#"), ",", ".") & ")"

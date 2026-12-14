@@ -19,7 +19,7 @@ Public Const CSA_LAYER_CUT As String = "22-CSA-NC"
 Public Const CSA_PREVIEW_APP As String = "CSA_STAIR_PREVIEW"
 Public Const CSA_FINAL_APP As String = "CSA_STAIR_FINAL"
 
-' Dot rebar block ("CHAM THEP" @ 0.65 scale, 15 mm from longitudinal bar) & native Leader scale
+' Dot rebar block ("CHAM THEP" @ 0.65 scale, 10 mm from longitudinal bar) & native Leader scale
 Public Const CSA_BLOCK_DOT As String = "CHAM THEP"
 Public Const CSA_DOT_BLOCK_SCALE As Double = 0.65#
 Public Const CSA_DOT_OFFSET_MM As Double = 10#
@@ -54,16 +54,19 @@ Public Type CSAStairInput
     UpperLandingLen As Double     ' L3 (horizontal upper landing span, mm)
     LowerSteps As Long            ' Neck riser count at lower joint (0 = flush)
     FlightSteps As Long           ' Inclined flight step count (> 0)
+    TreadMode As String           ' "AUTO" (L2 / FlightSteps) or "FIXED" (fixed tread width)
     InclinedSlab As Double        ' Perpendicular inclined waist thickness (mm)
     LowerSlab As Double           ' Lower landing slab thickness (mm)
     UpperSlab As Double           ' Upper landing slab thickness (mm)
     LowOuterBeamW As Double       ' Lower outer beam width (0 = no outer beam)
     LowBeamClearSpan As Double    ' Clear distance from lower outer beam to inner beam
-    LowInnerBeamW As Double       ' Lower inner support beam width (0 = no support beam)
-    LowBeamDownstand As Double    ' Lower beam drop below lower slab soffit (mm)
+    LowInnerBeamW As Double       ' Lower inner / starter support beam width (0 = no support beam)
+    LowBeamDownstand As Double    ' Lower beam total height including horizontal slab (mm)
+    LowOuterBeamAlign As String   ' "TOP" (downstand, flush top) or "BOTTOM" (upstand, flush soffit)
     UpInnerBeamW As Double        ' Upper inner support beam width (0 = no support beam)
     UpOuterBeamW As Double        ' Upper outer beam width (0 = no outer beam)
-    UpBeamDownstand As Double     ' Upper beam drop below upper slab soffit (mm)
+    UpBeamDownstand As Double     ' Upper beam total height including horizontal slab (mm)
+    UpOuterBeamAlign As String    ' "TOP" (downstand, flush top) or "BOTTOM" (upstand, flush soffit)
 
     ' Plan View parameters (kept in sync with general & section geometry)
     Width As Double
@@ -112,10 +115,10 @@ Public Type CSAStairInput
     HasUpperLandingDots As Boolean
     HasLowerLandingDots As Boolean
     LowerJointMode As String      ' "Crossed" (alternate across beam/slab) or "BeamDrop"
-    UpperJointMode As String      ' "Auto", "SteppedNeck", "Flush", or "BeamDrop"
+    UpperJointMode As String      ' "Auto", "Flush", or "BeamDrop"
     DrawEndHooks As Boolean       ' True = 30 deg / 2d hooks; False = clean straight ends
-    DrawNeckStirrups As Boolean   ' True = R4 rounded neck stirrup + 4d8 when beam-free neck > 100
-    FitAnchorToBeam As Boolean    ' True = fit anchor to concrete/beam (>= 50 mm above beam soffit)
+    DrawNeckStirrups As Boolean   ' True = R4 rounded neck stirrup + 4d8 when beam-free lower neck > 100
+    FitAnchorToBeam As Boolean    ' True = fit anchor to concrete/beam (>= 50 mm above soffit / below top)
     StepDrawMode As String        ' "NONE", "RC" (21-CSA-BD), or "BRICK" (05-CSA-Hatch, AR-B88)
     HatchScale As Double          ' Pattern scale for AR-CONC / AR-B88 hatches (default = scale / 2)
 End Type
@@ -200,12 +203,13 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.InsertY = 0#
 
     ' Concrete & beams defaults: LowBeamDownstand/UpBeamDownstand store TOTAL beam height
-    ' (including landing slab thickness, e.g. 500 mm = 120 mm slab + 380 mm drop).
+    ' (including landing slab thickness, e.g. 500 mm = 120 mm slab + 380 mm drop/rise).
     v.LowerLandingLen = 2000#
     v.FlightRunLen = 3000#
     v.UpperLandingLen = 1500#
     v.LowerSteps = 2
     v.FlightSteps = 12
+    v.TreadMode = "AUTO"
     v.InclinedSlab = 120#
     v.LowerSlab = 120#
     v.UpperSlab = 120#
@@ -213,9 +217,11 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.LowInnerBeamW = 250#
     v.LowBeamClearSpan = CSA_AutoLowerClearSpan(v)
     v.LowBeamDownstand = 500#
+    v.LowOuterBeamAlign = "TOP"
     v.UpInnerBeamW = 200#
     v.UpOuterBeamW = 200#
     v.UpBeamDownstand = 500#
+    v.UpOuterBeamAlign = "TOP"
 
     ' Plan view defaults synced with FloorHeight = 2200 (14 risers = 7 + 7)
     v.FlightWidthMm = 1260#
