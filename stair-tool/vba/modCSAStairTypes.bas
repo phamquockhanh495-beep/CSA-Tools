@@ -19,11 +19,15 @@ Public Const CSA_LAYER_CUT As String = "22-CSA-NC"
 Public Const CSA_PREVIEW_APP As String = "CSA_STAIR_PREVIEW"
 Public Const CSA_FINAL_APP As String = "CSA_STAIR_FINAL"
 
-' Dot rebar block ("CHAM THEP" @ 0.65 scale, 10 mm from longitudinal bar) & native Leader scale
+' Dot rebar block ("CHAM THEP" @ 0.65 slab / 0.85 beam, 10 mm from longitudinal bar),
+' Plan section-cut block ("MATCATSAN1"), native Leader scale, and printed scale-text height (2.5 mm)
 Public Const CSA_BLOCK_DOT As String = "CHAM THEP"
+Public Const CSA_BLOCK_MATCAT As String = "MATCATSAN1"
 Public Const CSA_DOT_BLOCK_SCALE As Double = 0.65#
+Public Const CSA_BEAM_DOT_BLOCK_SCALE As Double = 0.85#
 Public Const CSA_DOT_OFFSET_MM As Double = 10#
 Public Const CSA_LEADER_SCALE As Double = 0.25#
+Public Const CSA_SCALE_PAPER_TEXT_MM As Double = 2.5#
 
 Public Const CSA_VIEW_SECTION As String = "SECTION"
 Public Const CSA_VIEW_PLAN As String = "PLAN"
@@ -33,6 +37,14 @@ Public Const CSA_TYPE_THREE_FLIGHT As String = "Three Flight"
 Public Const CSA_TYPE_SINGLE_FLIGHT As String = "Single Flight"
 
 Public CSA_RenderLayer As String
+
+Public Type CSAGridRef
+    coord As Double
+    label As String
+End Type
+
+Public gCSACachedSecGrids() As CSAGridRef
+Public gCSACachedSecGridCount As Long
 
 Public Type CSAStairInput
     ' General identity & elevations (100% configured on UI; zero Excel dependency)
@@ -80,6 +92,11 @@ Public Type CSAStairInput
     Flight1Risers As Long
     Flight2Risers As Long
     Flight3Risers As Long
+    PlanStepNumMode As String     ' "ALL" (1,2,3...), "ODD" (1,3,5...), or "OFF"
+    PlanShowHiddenSteps As Boolean ' True = dashed hidden steps above cut plane
+    PlanCutBothEnds As Boolean    ' False = 1-end MATCATSAN1 + hook; True = 2-end MATCATSAN1
+    PlanPickGridAxes As Boolean   ' True = prompt user to pick CAD grid lines on Plan draw
+    PlanWallThicknessMm As Double ' Optional side wall thickness (mm; 0 = off)
 
     ' Master switches & Lisp v5.6 Section presentation options
     DrawDimensions As Boolean
@@ -94,6 +111,7 @@ Public Type CSAStairInput
     DrawElevations As Boolean
     DrawSectionSymbol As Boolean
     DrawStepCounts As Boolean
+    DrawSectionGrids As Boolean   ' True = draw vertical grid axes on Section & tie bottom overall dim
     SupportSummary As String
 
     ' Rebar detailing parameters (100% configured on UI)
@@ -148,6 +166,24 @@ Public Sub CSA_InitRenderState()
     CSA_RenderLayer = CSA_LAYER_PREVIEW
 End Sub
 
+Public Sub CSA_ClearCachedSecGrids()
+    gCSACachedSecGridCount = 0
+    Erase gCSACachedSecGrids
+End Sub
+
+Public Sub CSA_SetCachedSecGrids(ByRef refs() As CSAGridRef, ByVal cnt As Long)
+    Dim i As Long
+    If cnt <= 0 Then
+        CSA_ClearCachedSecGrids
+        Exit Sub
+    End If
+    ReDim gCSACachedSecGrids(0 To cnt - 1)
+    For i = 0 To cnt - 1
+        gCSACachedSecGrids(i) = refs(i)
+    Next i
+    gCSACachedSecGridCount = cnt
+End Sub
+
 Public Function CSA_ParseScaleDenom(ByVal scaleText As String) As Double
     Dim s As String, pos As Long, tail As String, v As Double
     s = Trim$(scaleText)
@@ -168,10 +204,28 @@ End Function
 Public Function CSA_FormatScaleSlash(ByVal scaleText As String) As String
     Dim d As Double
     d = CSA_ParseScaleDenom(scaleText)
-    CSA_FormatScaleSlash = "1/" & Replace(Format$(d, "0.##"), ",", ".")
-    If Right$(CSA_FormatScaleSlash, 1) = "." Then
-        CSA_FormatScaleSlash = Left$(CSA_FormatScaleSlash, Len(CSA_FormatScaleSlash) - 1)
-    End If
+    CSA_FormatScaleSlash = "1/" & CSA_FormatMTextNum(d)
+End Function
+
+Public Function CSA_FormatMTextNum(ByVal val As Double) As String
+    Dim s As String
+    s = Replace(Format$(val, "0.##"), ",", ".")
+    If Right$(s, 1) = "." Then s = Left$(s, Len(s) - 1)
+    CSA_FormatMTextNum = s
+End Function
+
+Public Function CSA_ScaleLineHeightMm(ByVal scaleText As String) As Double
+    ' Matches printed rebar callout text height (2.5 mm on paper):
+    ' TL 1/25 -> 62.5 mm; TL 1/50 -> 125 mm; TL 1/100 -> 250 mm.
+    CSA_ScaleLineHeightMm = CSA_SCALE_PAPER_TEXT_MM * CSA_ParseScaleDenom(scaleText)
+End Function
+
+Public Function CSA_BuildTitleScaleMText(ByVal titleLine As String, ByVal scaleLine As String, _
+                                         ByVal scaleText As String) As String
+    ' Underlined title line + RED (\C1;) scale line at exact printed height (2.5 * scaleDenom mm).
+    Dim scaleH As String
+    scaleH = CSA_FormatMTextNum(CSA_ScaleLineHeightMm(scaleText))
+    CSA_BuildTitleScaleMText = "\L" & titleLine & "\l\P\C1;\H" & scaleH & ";" & scaleLine
 End Function
 
 Public Function CSA_AutoLowerClearSpan(ByRef v As CSAStairInput) As Double
@@ -240,6 +294,11 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.Flight1Risers = 7
     v.Flight2Risers = 7
     v.Flight3Risers = 0
+    v.PlanStepNumMode = "ALL"
+    v.PlanShowHiddenSteps = True
+    v.PlanCutBothEnds = False
+    v.PlanPickGridAxes = True
+    v.PlanWallThicknessMm = 200#
 
     ' Display & section options
     v.DrawDimensions = True
@@ -254,6 +313,7 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.DrawElevations = True
     v.DrawSectionSymbol = True
     v.DrawStepCounts = True
+    v.DrawSectionGrids = True
     v.SupportSummary = "Lower: Beam (Crossed) | Upper: Beam"
 
     ' Rebar detailing defaults

@@ -108,6 +108,14 @@ Public Type CSASecBeamDetail
     scaleText As String
 End Type
 
+Public Type CSASecGrid
+    x As Double
+    yBot As Double
+    yTop As Double
+    label As String
+    layerName As String
+End Type
+
 Public Type CSASecCaption
     enabled As Boolean
     minX As Double
@@ -132,6 +140,8 @@ Public Type CSASectionModel
     dimCount As Long
     levels() As CSASecLevel
     levelCount As Long
+    grids() As CSASecGrid
+    gridCount As Long
     callouts() As CSASecCallout
     calloutCount As Long
     texts() As CSASecText
@@ -878,6 +888,10 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     Dim symPref As String, beamMainSpec As String, beamTieSpec As String, secScaleTxt As String
     Dim neckLongCnt As Long, neckLongD As Double, neckLongSpec As String, neckTieSpec As String
     Dim neckCx As Double, neckCy As Double, topShelfY As Double
+    Dim gXLeft As Double, gXRight As Double, gRefX As Double, gYBot As Double, gYTop As Double
+    Dim gTmp As Double, gLblTmp As String, gIdx As Long, gJ As Long
+    Dim secGridXs() As Double, secGridLbls() As String, secGridN As Long
+    Dim hasGridEdgeOff As Boolean, botRowY As Double, totalRowY As Double
 
     If Not CSA_ComputeSection24Points(v, v.InsertX, v.InsertY, raw, geomErr) Then Exit Sub
     isSingle = IsSingleFlight(v)
@@ -963,9 +977,80 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
         End If
     End If
 
-    ' 2. Centered MText section title + scale (no Daucat block, no draft notes)
+    ' 2. Build structural grid axes for Section (synced from Plan CAD grids if picked, else outer beam centers)
+    dimMinX = IIf(isSingle, raw(1).X, minX)
+    secGridN = 0
+    If v.DrawSectionGrids Then
+        If gCSACachedSecGridCount >= 2 Then
+            gRefX = IIf(isSingle, raw(1).X, raw(0).X)
+            ReDim secGridXs(0 To gCSACachedSecGridCount - 1)
+            ReDim secGridLbls(0 To gCSACachedSecGridCount - 1)
+            For gIdx = 0 To gCSACachedSecGridCount - 1
+                secGridXs(gIdx) = gRefX + gCSACachedSecGrids(gIdx).coord
+                secGridLbls(gIdx) = Trim$(gCSACachedSecGrids(gIdx).label)
+                If Len(secGridLbls(gIdx)) = 0 Then secGridLbls(gIdx) = CStr(gIdx + 1)
+            Next gIdx
+            secGridN = gCSACachedSecGridCount
+            ' Sort ascending by X
+            For gIdx = 0 To secGridN - 2
+                For gJ = gIdx + 1 To secGridN - 1
+                    If secGridXs(gJ) < secGridXs(gIdx) Then
+                        gTmp = secGridXs(gIdx): secGridXs(gIdx) = secGridXs(gJ): secGridXs(gJ) = gTmp
+                        gLblTmp = secGridLbls(gIdx): secGridLbls(gIdx) = secGridLbls(gJ): secGridLbls(gJ) = gLblTmp
+                    End If
+                Next gJ
+            Next gIdx
+        Else
+            ReDim secGridXs(0 To 1)
+            ReDim secGridLbls(0 To 1)
+            If isSingle Then
+                If lowB.exists Then
+                    gXLeft = (lowB.leftX + lowB.rightX) * 0.5
+                Else
+                    gXLeft = raw(1).X
+                End If
+            ElseIf v.LowOuterBeamW > 0.5 Then
+                gXLeft = raw(0).X + v.LowOuterBeamW * 0.5
+            Else
+                gXLeft = raw(0).X
+            End If
+            If v.UpOuterBeamW > 0.5 Then
+                gXRight = raw(5).X - v.UpOuterBeamW * 0.5
+            Else
+                gXRight = raw(5).X
+            End If
+            If gXRight <= gXLeft + 50# Then
+                gXLeft = dimMinX
+                gXRight = maxX
+            End If
+            secGridXs(0) = gXLeft: secGridLbls(0) = "1"
+            secGridXs(1) = gXRight: secGridLbls(1) = "2"
+            secGridN = 2
+        End If
+    End If
+
+    hasGridEdgeOff = False
+    If secGridN >= 2 Then
+        If Abs(secGridXs(0) - dimMinX) > 1# Or Abs(maxX - secGridXs(secGridN - 1)) > 1# Or secGridN > 2 Then
+            hasGridEdgeOff = True
+        End If
+        botRowY = minY - 2# * gap
+        totalRowY = IIf(hasGridEdgeOff, minY - 3# * gap, minY - 2# * gap)
+        gYBot = totalRowY - 260#
+        gYTop = maxY + 2# * gap + 220#
+        For gIdx = 0 To secGridN - 1
+            AddSecGrid m, secGridXs(gIdx), gYBot, gYTop, secGridLbls(gIdx), CSA_LAYER_GRID
+        Next gIdx
+    Else
+        botRowY = minY - 2# * gap
+        totalRowY = botRowY
+        gYBot = minY
+    End If
+
+    ' 2b. Centered MText section title + red scale (placed cleanly below grid bubbles)
     m.caption.enabled = v.DrawSectionSymbol
-    m.caption.minX = minX: m.caption.maxX = maxX: m.caption.minY = minY
+    m.caption.minX = minX: m.caption.maxX = maxX
+    m.caption.minY = IIf(secGridN >= 2, gYBot - 180#, minY)
     m.caption.titleText = Trim$(v.StairName)
     m.caption.sectionMark = symMark
     m.caption.scaleText = secScaleTxt
@@ -973,12 +1058,33 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     m.caption.dimGap = gap
     m.caption.showSymbol = v.DrawSectionSymbol
 
-    ' 3. Dimensions (Overall width + Concrete detail dims + total beam height dims)
+    ' 3. Dimensions (Grid-tied bottom overall dims + Concrete detail dims + total beam height dims)
     If v.DrawDimensions Then
         If v.DrawOverallWidth Then
-            dimMinX = IIf(isSingle, raw(1).X, minX)
-            AddSecDim m, "overall_width", "H", dimMinX, minY, maxX, minY, _
-                      (dimMinX + maxX) * 0.5, minY - 2# * gap, ""
+            If secGridN >= 2 Then
+                If hasGridEdgeOff Then
+                    If Abs(secGridXs(0) - dimMinX) > 1# Then
+                        AddSecDim m, "grid_off_left", "H", dimMinX, minY, secGridXs(0), minY, _
+                                  (dimMinX + secGridXs(0)) * 0.5, botRowY, ""
+                    End If
+                    For gIdx = 0 To secGridN - 2
+                        AddSecDim m, "grid_span_" & CStr(gIdx + 1), "H", secGridXs(gIdx), minY, secGridXs(gIdx + 1), minY, _
+                                  (secGridXs(gIdx) + secGridXs(gIdx + 1)) * 0.5, botRowY, ""
+                    Next gIdx
+                    If Abs(maxX - secGridXs(secGridN - 1)) > 1# Then
+                        AddSecDim m, "grid_off_right", "H", secGridXs(secGridN - 1), minY, maxX, minY, _
+                                  (secGridXs(secGridN - 1) + maxX) * 0.5, botRowY, ""
+                    End If
+                    AddSecDim m, "overall_width", "H", secGridXs(0), minY, secGridXs(secGridN - 1), minY, _
+                              (secGridXs(0) + secGridXs(secGridN - 1)) * 0.5, totalRowY, ""
+                Else
+                    AddSecDim m, "overall_width", "H", secGridXs(0), minY, secGridXs(secGridN - 1), minY, _
+                              (secGridXs(0) + secGridXs(secGridN - 1)) * 0.5, botRowY, ""
+                End If
+            Else
+                AddSecDim m, "overall_width", "H", dimMinX, minY, maxX, minY, _
+                          (dimMinX + maxX) * 0.5, minY - 2# * gap, ""
+            End If
         End If
         stepText = ""
         If v.DrawStepCounts And v.FlightSteps > 0 Then
@@ -2439,12 +2545,28 @@ End Function
 ' =============================================================================
 Private Sub ResetSecModel(ByRef m As CSASectionModel)
     m.polyCount = 0: m.lineCount = 0: m.dotCount = 0
-    m.dimCount = 0: m.levelCount = 0: m.calloutCount = 0: m.textCount = 0
+    m.dimCount = 0: m.levelCount = 0: m.gridCount = 0: m.calloutCount = 0: m.textCount = 0
     m.beamHatchCount = 0: m.beamDetailCount = 0: m.stepHatchCount = 0: m.hatchScale = 12.5
     m.caption.enabled = False
     Erase m.polys: Erase m.lines: Erase m.dots
-    Erase m.dims: Erase m.levels: Erase m.callouts: Erase m.texts
+    Erase m.dims: Erase m.levels: Erase m.grids: Erase m.callouts: Erase m.texts
     Erase m.beamHatches: Erase m.beamDetails: Erase m.stepHatches
+End Sub
+
+Private Sub AddSecGrid(ByRef m As CSASectionModel, ByVal x As Double, _
+                       ByVal yBot As Double, ByVal yTop As Double, _
+                       ByVal labelText As String, ByVal layerName As String)
+    If m.gridCount = 0 Then
+        ReDim m.grids(0 To 0)
+    Else
+        ReDim Preserve m.grids(0 To m.gridCount)
+    End If
+    m.grids(m.gridCount).x = x
+    m.grids(m.gridCount).yBot = yBot
+    m.grids(m.gridCount).yTop = yTop
+    m.grids(m.gridCount).label = labelText
+    m.grids(m.gridCount).layerName = layerName
+    m.gridCount = m.gridCount + 1
 End Sub
 
 Private Sub AddBeamDetail(ByRef m As CSASectionModel, ByVal beamName As String, _

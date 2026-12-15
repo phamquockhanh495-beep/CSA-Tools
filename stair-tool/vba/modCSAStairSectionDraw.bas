@@ -128,6 +128,12 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
         DrawSecLevel space, doc, m.levels(i), isPreview, hasCaoDo, gridLtScale, arialStyle, appTag, created
     Next i
 
+    ' 4b. Vertical structural grid axes synced from Plan View (01-CSA-Grid + grid bubble at bottom)
+    stage = "Grids: draw section vertical axes"
+    For i = 0 To m.gridCount - 1
+        DrawSecGrid space, m.grids(i), isPreview, gridLtScale, arialStyle, appTag, created
+    Next i
+
     ' 5. Collect collision obstacles before rebar callouts (ModelSpace + planned rebar & dots)
     If m.calloutCount > 0 Then
         stage = "Rebar: collect collision obstacles"
@@ -251,6 +257,10 @@ Private Sub PrepareFinalSectionLayers(ByRef m As CSASectionModel, ByVal allowCre
         CSA_EnsureLayer m.levels(i).guideLayer, CSA_DefaultLayerColor(m.levels(i).guideLayer), allowCreate
         CSA_EnsureLayer m.levels(i).blockLayer, CSA_DefaultLayerColor(m.levels(i).blockLayer), allowCreate
     Next i
+    If m.gridCount > 0 Then
+        CSA_EnsureLayer CSA_LAYER_GRID, CSA_DefaultLayerColor(CSA_LAYER_GRID), allowCreate
+        CSA_EnsureLayer CSA_LAYER_SYMBOL, CSA_DefaultLayerColor(CSA_LAYER_SYMBOL), allowCreate
+    End If
     For i = 0 To m.calloutCount - 1
         CSA_EnsureLayer m.callouts(i).layerName, CSA_DefaultLayerColor(m.callouts(i).layerName), allowCreate
     Next i
@@ -435,18 +445,20 @@ End Sub
 
 Private Sub DrawSolidRebarDot(ByVal space As Object, ByRef dot As CSASecDot, _
                               ByVal layerName As String, ByVal hasDotBlock As Boolean, _
-                              ByVal appTag As String, ByVal created As Collection)
-    ' Inserts CSA dot rebar block "CHAM THEP" at scale 0.65 on 18-CSA-Reinf (ByLayer).
+                              ByVal appTag As String, ByVal created As Collection, _
+                              Optional ByVal dotScaleOverride As Double = 0#)
+    ' Inserts CSA dot rebar block "CHAM THEP" at scale 0.65 (slab) or 0.85 (beam cross-sections) on 18-CSA-Reinf.
     ' Falls back to solid filled LWPOLYLINE dot only when CHAM THEP is missing in a bare DWG.
-    Dim blkObj As Object
+    Dim blkObj As Object, useScale As Double
     Dim drawDiam As Double, coords(0 To 3) As Double, ent As Object
+    useScale = IIf(dotScaleOverride > 0#, dotScaleOverride, CSA_DOT_BLOCK_SCALE)
     If hasDotBlock Then
         Set blkObj = TryInsertSectionBlock(space, CSA_BLOCK_DOT, layerName, _
                                            CSA_Point3D(dot.cx, dot.cy, 0#), _
-                                           CSA_DOT_BLOCK_SCALE, Empty, Empty, appTag, created)
+                                           useScale, Empty, Empty, appTag, created)
         If Not blkObj Is Nothing Then Exit Sub
     End If
-    drawDiam = 1.5 * dot.trueDiamMm
+    drawDiam = 1.5 * dot.trueDiamMm * (useScale / CSA_DOT_BLOCK_SCALE)
     If drawDiam <= 0.001 Then drawDiam = 12#
     coords(0) = dot.cx - drawDiam * 0.25: coords(1) = dot.cy
     coords(2) = dot.cx + drawDiam * 0.25: coords(3) = dot.cy
@@ -553,12 +565,58 @@ Private Sub DrawSecLevel(ByVal space As Object, ByVal doc As Object, ByRef lv As
     DrawSecTextAt space, markX - 80#, lv.y + 140#, 110#, lv.elevText, bLayer, False, arialStyle, appTag, created
 End Sub
 
+Private Sub DrawSecGrid(ByVal space As Object, ByRef gd As CSASecGrid, _
+                        ByVal isPreview As Boolean, ByVal gridLtScale As Double, _
+                        ByVal arialStyle As String, ByVal appTag As String, _
+                        ByVal created As Collection)
+    Dim gLayer As String, sLayer As String, lnObj As Object, circObj As Object, txtObj As Object
+    Dim bubbleR As Double, cy As Double, tickExt As Double, scMult As Double
+    gLayer = IIf(isPreview, CSA_LAYER_PREVIEW, gd.layerName)
+    sLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_SYMBOL)
+    scMult = IIf(gridLtScale > 0#, gridLtScale / 0.25, 1#)
+    If scMult < 0.5 Then scMult = 1#
+    bubbleR = 140# * scMult
+    tickExt = 30# * scMult
+    cy = gd.yBot - bubbleR
+
+    Set lnObj = space.AddLine(CSA_Point3D(gd.x, gd.yBot, 0#), CSA_Point3D(gd.x, gd.yTop, 0#))
+    TrackEntity lnObj, gLayer, appTag, created
+    If gridLtScale > 0# Then
+        On Error Resume Next
+        lnObj.LinetypeScale = gridLtScale
+        Err.Clear
+        On Error GoTo 0
+    End If
+
+    Set circObj = space.AddCircle(CSA_Point3D(gd.x, cy, 0#), bubbleR)
+    TrackEntity circObj, sLayer, appTag, created
+    Set lnObj = space.AddLine(CSA_Point3D(gd.x - bubbleR - tickExt, cy, 0#), CSA_Point3D(gd.x - bubbleR + 12# * scMult, cy, 0#))
+    TrackEntity lnObj, sLayer, appTag, created
+    Set lnObj = space.AddLine(CSA_Point3D(gd.x + bubbleR - 12# * scMult, cy, 0#), CSA_Point3D(gd.x + bubbleR + tickExt, cy, 0#))
+    TrackEntity lnObj, sLayer, appTag, created
+    Set lnObj = space.AddLine(CSA_Point3D(gd.x, cy - bubbleR - tickExt, 0#), CSA_Point3D(gd.x, cy - bubbleR + 12# * scMult, 0#))
+    TrackEntity lnObj, sLayer, appTag, created
+    Set lnObj = space.AddLine(CSA_Point3D(gd.x, cy + bubbleR - 12# * scMult, 0#), CSA_Point3D(gd.x, cy + bubbleR + tickExt, 0#))
+    TrackEntity lnObj, sLayer, appTag, created
+
+    Set txtObj = DrawSecTextAt(space, gd.x, cy, 105# * scMult, gd.label, sLayer, False, arialStyle, appTag, created)
+    If Not txtObj Is Nothing Then
+        CenterObjectAt txtObj, gd.x, cy
+        If Not isPreview Then
+            On Error Resume Next
+            txtObj.color = 1 ' Red grid axis label
+            Err.Clear
+            On Error GoTo 0
+        End If
+    End If
+End Sub
+
 Private Sub DrawSecCaption(ByVal space As Object, ByVal doc As Object, ByRef cap As CSASecCaption, _
                            ByVal isPreview As Boolean, ByVal arialStyle As String, _
                            ByVal appTag As String, ByVal created As Collection)
-    ' Underlined section title with scale line below using native AutoCAD MText:
+    ' Underlined section title with RED scale line below at exact printed rebar height (2.5 * scaleDenom mm):
     '   MAT CAT 1-1 / SECTION 1-1 (underlined)
-    '   TL: 1/25 / SCALE: 1/25
+    '   TL: 1/25 (red, 62.5 mm) / TL: 1/50 (red, 125 mm)
     Dim cx As Double, cy As Double, offY As Double
     Dim txtLayer As String, mark As String, scaleTxt As String
     Dim titleLine As String, scaleLine As String, mtxtStr As String
@@ -567,7 +625,7 @@ Private Sub DrawSecCaption(ByVal space As Object, ByVal doc As Object, ByRef cap
     txtLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_TEXT)
 
     cx = (cap.minX + cap.maxX) * 0.5
-    offY = IIf(3# * cap.dimGap > 4# * cap.titleHeight, 3# * cap.dimGap, 4# * cap.titleHeight)
+    offY = IIf(2# * cap.dimGap > 3# * cap.titleHeight, 2# * cap.dimGap, 3# * cap.titleHeight)
     cy = cap.minY - offY
 
     mark = Trim$(cap.sectionMark)
@@ -577,7 +635,7 @@ Private Sub DrawSecCaption(ByVal space As Object, ByVal doc As Object, ByRef cap
 
     titleLine = CSA_Tr("CAD_TITLE_SEC") & mark
     scaleLine = CSA_Tr("CAD_SCALE_PREFIX") & scaleTxt
-    mtxtStr = "\L" & titleLine & "\l\P\H0.75x;" & scaleLine
+    mtxtStr = CSA_BuildTitleScaleMText(titleLine, scaleLine, scaleTxt)
 
     insPt = CSA_Point3D(cx, cy, 0#)
     Set ent = space.AddMText(insPt, 0#, mtxtStr)
@@ -1466,12 +1524,13 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
     b = bd.widthMm: h = bd.heightMm: c = bd.coverMm
     If b < 50# Or h < 50# Then Exit Sub
     If c < 15# Then c = 25#
-    If 2# * c >= b - 20# Then c = (b - 20#) * 0.5
-    If 2# * c >= h - 20# Then c = (h - 20#) * 0.5
-    rTie = 10#
+    If 2# * c >= b - 24# Then c = (b - 24#) * 0.5
+    If 2# * c >= h - 24# Then c = (h - 24#) * 0.5
+    ' Fillet radius rTie = 18 mm wraps concentrically around CHAM THEP @ 0.85 scale (dot R ~ 12.5 mm + tie clearance)
+    rTie = 18#
     If rTie > (b - 2# * c) * 0.35 Then rTie = (b - 2# * c) * 0.35
     If rTie > (h - 2# * c) * 0.35 Then rTie = (h - 2# * c) * 0.35
-    If rTie < 4# Then rTie = 4#
+    If rTie < 6# Then rTie = 6#
     Set beamCreated = New Collection
 
     ' 1. Concrete rectangle on 21-CSA-BD
@@ -1484,7 +1543,7 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
     TrackEntity pl, CSA_LAYER_CONCRETE, appTag, created
     beamCreated.Add pl
 
-    ' 2. Rounded stirrup on 19-CSA-Tie (8-vertex CCW with quarter-circle bulges)
+    ' 2. Rounded stirrup on 19-CSA-Tie (8-vertex CCW with concentric quarter-circle bulges around 0.85 dots)
     tieCoords(0) = bx + c + rTie: tieCoords(1) = by + c
     tieCoords(2) = bx + b - c - rTie: tieCoords(3) = by + c
     tieCoords(4) = bx + b - c: tieCoords(5) = by + c + rTie
@@ -1502,14 +1561,14 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
     TrackEntity pl, CSA_LAYER_TIE, appTag, created
     beamCreated.Add pl
 
-    ' 3. 4 corner longitudinal bars (2T16 top + 2T16 bottom)
+    ' 3. 4 corner longitudinal bars (2T16 top + 2T16 bottom) using CHAM THEP @ 0.85 scale centered at fillet arcs
     dX1 = bx + c + rTie: dX2 = bx + b - c - rTie
     dYBot = by + c + rTie: dYTop = by + h - c - rTie
     dotRec.trueDiamMm = 16#: dotRec.layerName = CSA_LAYER_REBAR
-    dotRec.cx = dX1: dotRec.cy = dYBot: DrawSolidRebarDot space, dotRec, CSA_LAYER_REBAR, hasDotBlock, appTag, created
-    dotRec.cx = dX2: dotRec.cy = dYBot: DrawSolidRebarDot space, dotRec, CSA_LAYER_REBAR, hasDotBlock, appTag, created
-    dotRec.cx = dX2: dotRec.cy = dYTop: DrawSolidRebarDot space, dotRec, CSA_LAYER_REBAR, hasDotBlock, appTag, created
-    dotRec.cx = dX1: dotRec.cy = dYTop: DrawSolidRebarDot space, dotRec, CSA_LAYER_REBAR, hasDotBlock, appTag, created
+    dotRec.cx = dX1: dotRec.cy = dYBot: DrawSolidRebarDot space, dotRec, CSA_LAYER_REBAR, hasDotBlock, appTag, created, CSA_BEAM_DOT_BLOCK_SCALE
+    dotRec.cx = dX2: dotRec.cy = dYBot: DrawSolidRebarDot space, dotRec, CSA_LAYER_REBAR, hasDotBlock, appTag, created, CSA_BEAM_DOT_BLOCK_SCALE
+    dotRec.cx = dX2: dotRec.cy = dYTop: DrawSolidRebarDot space, dotRec, CSA_LAYER_REBAR, hasDotBlock, appTag, created, CSA_BEAM_DOT_BLOCK_SCALE
+    dotRec.cx = dX1: dotRec.cy = dYTop: DrawSolidRebarDot space, dotRec, CSA_LAYER_REBAR, hasDotBlock, appTag, created, CSA_BEAM_DOT_BLOCK_SCALE
 
     ' 4. Rebar callouts on RIGHT side: (1) Top 2T16, (5) Stirrup T8-100, (2) Bottom 2T16
     shelfX = bx + b + 160#
@@ -1561,12 +1620,12 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
         If Not blkObj Is Nothing Then beamCreated.Add blkObj
     End If
 
-    ' 7. Underlined MText title DT1(20x40) + scale line below
+    ' 7. Underlined MText title DT1(20x40) + RED scale line at exact printed rebar height (2.5 * scaleDenom mm)
     bCm = CLng(Round(b / 10#, 0))
     hCm = CLng(Round(h / 10#, 0))
     titleStr = bd.nameText & "(" & CStr(bCm) & "x" & CStr(hCm) & ")"
     scaleStr = CSA_Tr("CAD_SCALE_PREFIX") & bd.scaleText
-    mtxtStr = "\L" & titleStr & "\l\P\H0.75x;" & scaleStr
+    mtxtStr = CSA_BuildTitleScaleMText(titleStr, scaleStr, bd.scaleText)
     Set mtxt = space.AddMText(CSA_Point3D(bx + b * 0.5 + 160#, by - 360#, 0#), 0#, mtxtStr)
     On Error Resume Next
     mtxt.AttachmentPoint = 2 ' acAttachmentPointTopCenter

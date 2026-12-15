@@ -566,6 +566,54 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'Private Sub chkBeamSections_Click()'):
             self.assertIn(sym, ctrl)
 
+    def test_plan_v2_section_grids_beam_dot_085_and_red_scale_mtext(self):
+        types_src = (VBA / 'modCSAStairTypes.bas').read_text()
+        for sym in ('CSA_BLOCK_MATCAT As String = "MATCATSAN1"',
+                    'CSA_BEAM_DOT_BLOCK_SCALE As Double = 0.85#',
+                    'CSA_SCALE_PAPER_TEXT_MM As Double = 2.5#',
+                    'Public Type CSAGridRef', 'gCSACachedSecGrids()',
+                    'CSA_ScaleLineHeightMm', 'CSA_BuildTitleScaleMText',
+                    r'\P\C1;\H', 'PlanStepNumMode As String',
+                    'PlanShowHiddenSteps As Boolean', 'PlanCutBothEnds As Boolean',
+                    'PlanPickGridAxes As Boolean', 'PlanWallThicknessMm As Double',
+                    'DrawSectionGrids As Boolean'):
+            self.assertIn(sym, types_src)
+
+        pgeom = (VBA / 'modCSAStairPlanGeom.bas').read_text()
+        for sym in ('Public Type CSAPlanGrid', 'BuildTwoFlightPlan',
+                    'BuildSingleFlightPlan', 'BuildThreeFlightPlan',
+                    'AddAngledBreakline', 'AddSectionCut', 'FormatBeamLabel',
+                    '"DT1"', '"DT2"', '"DT3"', '"DT4"', 'FFL ',
+                    'CSA_Tr("CAD_STEPS_UNIT")', 'blkScale = scDenom / 100#'):
+            self.assertIn(sym, pgeom)
+
+        pdraw = (VBA / 'modCSAStairPlanDraw.bas').read_text()
+        for sym in ('PickPlanGridAxesFromCad', 'CSA_SetCachedSecGrids',
+                    'CSA_BLOCK_MATCAT', 'DrawSingleMatCatMarker',
+                    'DrawPlanDefpointsFrame', 'CSA_BuildTitleScaleMText',
+                    'ent.TextOverride = d.overrideText'):
+            self.assertIn(sym, pdraw)
+
+        sgeom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
+        for sym in ('Public Type CSASecGrid', 'AddSecGrid',
+                    'gCSACachedSecGridCount', 'grid_off_left', 'grid_span_'):
+            self.assertIn(sym, sgeom)
+
+        sdraw = (VBA / 'modCSAStairSectionDraw.bas').read_text()
+        for sym in ('Private Sub DrawSecGrid(', 'CSA_BEAM_DOT_BLOCK_SCALE',
+                    'rTie = 18#', 'CSA_BuildTitleScaleMText(titleLine',
+                    'CSA_BuildTitleScaleMText(titleStr'):
+            self.assertIn(sym, sdraw)
+
+        fp = (VBA / 'modCSAStairFormPreview.bas').read_text()
+        for sym in ('For i = 0 To m.gridCount - 1', 'CSA_BuildPlanModel vPrev, pm'):
+            self.assertIn(sym, fp)
+
+        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
+        for sym in ('chkSectionGrids', 'cboPlanStepNum', 'txtPlanWallThk',
+                    'chkPlanHiddenSteps', 'chkPlanBothCut', 'chkPlanPickGrids'):
+            self.assertIn(sym, ctrl)
+
 
 if __name__ == '__main__':
     unittest.main()

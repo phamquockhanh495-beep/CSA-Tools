@@ -148,6 +148,8 @@ Private lblPlanHdr As MSForms.Label
 Private lblFlights123 As MSForms.Label
 Private lblPlanTreadLand As MSForms.Label
 Private lblPlanGapDir As MSForms.Label
+Private lblPlanStepNum As MSForms.Label
+Private lblPlanWallThk As MSForms.Label
 
 Private txtTitleHeight As MSForms.TextBox
 Private txtDimSpacing As MSForms.TextBox
@@ -159,6 +161,7 @@ Private WithEvents chkElevations As MSForms.CheckBox
 Private WithEvents chkSectionSymbol As MSForms.CheckBox
 Private WithEvents chkStepCounts As MSForms.CheckBox
 Private WithEvents chkBeamSections As MSForms.CheckBox
+Private WithEvents chkSectionGrids As MSForms.CheckBox
 Private txtFlight1 As MSForms.TextBox
 Private txtFlight2 As MSForms.TextBox
 Private txtFlight3 As MSForms.TextBox
@@ -166,6 +169,11 @@ Private txtTread As MSForms.TextBox
 Private txtLanding As MSForms.TextBox
 Private txtWellGap As MSForms.TextBox
 Private WithEvents cboDirection As MSForms.ComboBox
+Private WithEvents cboPlanStepNum As MSForms.ComboBox
+Private txtPlanWallThk As MSForms.TextBox
+Private WithEvents chkPlanHiddenSteps As MSForms.CheckBox
+Private WithEvents chkPlanBothCut As MSForms.CheckBox
+Private WithEvents chkPlanPickGrids As MSForms.CheckBox
 
 ' Live Preview & status controls
 Private WithEvents mpgParams As MSForms.MultiPage
@@ -458,27 +466,26 @@ Private Sub BuildLayout()
 
     ' Tab 3: Display & Plan View Options
     Set pageDisp = mpgParams.Pages.Add("pagDisplay", "Display & Plan")
-    rowY = 6: rowStep = 23
+    rowY = 4: rowStep = 21
     Set txtTitleHeight = AddLabeledText(pageDisp, "Title / Dimension Spacing:", "txtTitleHeight", rowY, 172, 76, "disp", lblTitleGap)
     Set txtDimSpacing = AddSmallText(pageDisp, "txtDimSpacing", 254, rowY, 76, "disp")
     rowY = rowY + rowStep
     Set txtDotBlankSize = AddLabeledText(pageDisp, "Origin / Architectural Tick:", "txtDotBlankSize", rowY, 172, 76, "disp", lblDotTick)
     Set txtTickSize = AddSmallText(pageDisp, "txtTickSize", 254, rowY, 76, "disp")
     rowY = rowY + rowStep + 2
-    Set chkOverallWidth = AddCheck(pageDisp, "chkOverallWidth", "Draw overall length dimension", 6, rowY, 324)
-    rowY = rowY + 18
-    Set chkConcreteDetails = AddCheck(pageDisp, "chkConcreteDetails", "Concrete details (15 dimensions)", 6, rowY, 324)
-    rowY = rowY + 18
-    Set chkElevations = AddCheck(pageDisp, "chkElevations", "Draw elevation marks (Cao do)", 6, rowY, 324)
-    rowY = rowY + 18
-    Set chkSectionSymbol = AddCheck(pageDisp, "chkSectionSymbol", "Draw section title & scale", 6, rowY, 324)
-    rowY = rowY + 18
-    Set chkStepCounts = AddCheck(pageDisp, "chkStepCounts", "Annotate step count x tread", 6, rowY, 324)
-    rowY = rowY + 18
-    Set chkBeamSections = AddCheck(pageDisp, "chkBeamSections", "Draw beam cross-sections (DT1-DT4)", 6, rowY, 324)
-    rowY = rowY + 24
-    Set lblPlanHdr = AddLabel(pageDisp, "lblPlanHdr", "Plan View Parameters", 4, rowY, 326, 16, 8.5, True, CLR_NAVY)
-    rowY = rowY + 18
+    Set chkOverallWidth = AddCheck(pageDisp, "chkOverallWidth", "Overall length dim", 6, rowY, 160)
+    Set chkConcreteDetails = AddCheck(pageDisp, "chkConcreteDetails", "Concrete details (15)", 170, rowY, 162)
+    rowY = rowY + 17
+    Set chkElevations = AddCheck(pageDisp, "chkElevations", "Elevation marks (Cao do)", 6, rowY, 160)
+    Set chkSectionSymbol = AddCheck(pageDisp, "chkSectionSymbol", "Section title & scale", 170, rowY, 162)
+    rowY = rowY + 17
+    Set chkStepCounts = AddCheck(pageDisp, "chkStepCounts", "Step count x tread", 6, rowY, 160)
+    Set chkBeamSections = AddCheck(pageDisp, "chkBeamSections", "Beam sections (DT1-4)", 170, rowY, 162)
+    rowY = rowY + 17
+    Set chkSectionGrids = AddCheck(pageDisp, "chkSectionGrids", "Draw grid axes & axis dim on section", 6, rowY, 324)
+    rowY = rowY + 20
+    Set lblPlanHdr = AddLabel(pageDisp, "lblPlanHdr", "Plan View Parameters", 4, rowY, 326, 15, 8.5, True, CLR_NAVY)
+    rowY = rowY + 16
     Set txtFlight1 = AddLabeledText(pageDisp, "Risers Flight 1 / 2 / 3:", "txtFlight1", rowY, 172, 49, "plan", lblFlights123)
     Set txtFlight2 = AddSmallText(pageDisp, "txtFlight2", 226, rowY, 49, "plan")
     Set txtFlight3 = AddSmallText(pageDisp, "txtFlight3", 280, rowY, 50, "plan")
@@ -493,6 +500,15 @@ Private Sub BuildLayout()
     cboDirection.Style = 2
     cboDirection.AddItem "UP"
     cboDirection.AddItem "DN"
+    rowY = rowY + rowStep
+    Set cboPlanStepNum = AddLabeledCombo(pageDisp, "Step Numbering:", "cboPlanStepNum", rowY, 172, 158, lblPlanStepNum)
+    rowY = rowY + rowStep
+    Set txtPlanWallThk = AddLabeledText(pageDisp, "Side Wall Thick (mm):", "txtPlanWallThk", rowY, 172, 76, "plan", lblPlanWallThk)
+    rowY = rowY + rowStep + 2
+    Set chkPlanHiddenSteps = AddCheck(pageDisp, "chkPlanHiddenSteps", "Dashed hidden steps", 6, rowY, 160)
+    Set chkPlanBothCut = AddCheck(pageDisp, "chkPlanBothCut", "2-end MATCATSAN1", 170, rowY, 162)
+    rowY = rowY + 17
+    Set chkPlanPickGrids = AddCheck(pageDisp, "chkPlanPickGrids", "Pick CAD grid axes (Plan & Section)", 6, rowY, 324)
 
     ' --- Right Panel: Instant Live Preview (Section, Plan, and Simultaneous Split View) ---
     Set rightPanel = AddFrame(mForm, "fraPreview", 372, 58, 516, 382, CLR_CARD_BG)
@@ -562,6 +578,7 @@ Private Sub ApplyLanguage()
     Dim prevUpdating As Boolean, prevTypeIdx As Long
     Dim prevLowJointIdx As Long, prevUpJointIdx As Long, prevStepIdx As Long
     Dim prevTreadModeIdx As Long, prevLowAlignIdx As Long, prevUpAlignIdx As Long
+    Dim prevPlanStepIdx As Long
     prevUpdating = mUpdating
     mUpdating = True
 
@@ -640,10 +657,24 @@ Private Sub ApplyLanguage()
     chkSectionSymbol.Caption = CSA_Tr("OPT_SYM")
     chkStepCounts.Caption = CSA_Tr("OPT_STEPS")
     chkBeamSections.Caption = CSA_Tr("OPT_BEAM_SECS")
+    chkSectionGrids.Caption = CSA_Tr("OPT_SEC_GRIDS")
     lblPlanHdr.Caption = CSA_Tr("HDR_PLAN")
     lblFlights123.Caption = CSA_Tr("FLIGHTS_123")
     lblPlanTreadLand.Caption = CSA_Tr("PLAN_TREAD_L")
     lblPlanGapDir.Caption = CSA_Tr("PLAN_GAP_DIR")
+    lblPlanStepNum.Caption = CSA_Tr("PLAN_STEP_NUM")
+    lblPlanWallThk.Caption = CSA_Tr("PLAN_WALL_THK")
+    chkPlanHiddenSteps.Caption = CSA_Tr("OPT_PLAN_HIDDEN")
+    chkPlanBothCut.Caption = CSA_Tr("OPT_PLAN_BOTH_CUT")
+    chkPlanPickGrids.Caption = CSA_Tr("OPT_PLAN_GRID_PICK")
+
+    prevPlanStepIdx = cboPlanStepNum.ListIndex
+    If prevPlanStepIdx < 0 Then prevPlanStepIdx = PlanStepModeToIndex(gCSAStair.PlanStepNumMode)
+    cboPlanStepNum.Clear
+    cboPlanStepNum.AddItem CSA_Tr("PLAN_STEP_ALL")
+    cboPlanStepNum.AddItem CSA_Tr("PLAN_STEP_ODD")
+    cboPlanStepNum.AddItem CSA_Tr("PLAN_STEP_OFF")
+    cboPlanStepNum.ListIndex = prevPlanStepIdx
 
     chkDimensions.Caption = CSA_Tr("OPT_DIM")
     chkRebar.Caption = CSA_Tr("OPT_REBAR")
@@ -1053,6 +1084,7 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.DrawSectionSymbol = CBool(chkSectionSymbol.Value)
     v.DrawStepCounts = CBool(chkStepCounts.Value)
     v.DrawBeamSections = CBool(chkBeamSections.Value)
+    v.DrawSectionGrids = CBool(chkSectionGrids.Value)
 
     ' Sync derived Plan View fields cleanly
     v.Width = v.FlightWidthMm
@@ -1073,6 +1105,12 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.Landing = ParseUiDouble(CStr(txtLanding.Value))
     v.WellGap = ParseUiDouble(CStr(txtWellGap.Value))
     v.StartDirection = CStr(cboDirection.Value)
+    v.PlanStepNumMode = IndexToPlanStepMode(cboPlanStepNum.ListIndex)
+    v.PlanWallThicknessMm = ParseUiDouble(CStr(txtPlanWallThk.Value))
+    If v.PlanWallThicknessMm < 0# Then v.PlanWallThicknessMm = 0#
+    v.PlanShowHiddenSteps = CBool(chkPlanHiddenSteps.Value)
+    v.PlanCutBothEnds = CBool(chkPlanBothCut.Value)
+    v.PlanPickGridAxes = CBool(chkPlanPickGrids.Value)
 
     If autoDistribute Then
         CSA_DistributeRisers v
@@ -1181,6 +1219,7 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     chkSectionSymbol.Value = v.DrawSectionSymbol
     chkStepCounts.Value = v.DrawStepCounts
     chkBeamSections.Value = v.DrawBeamSections
+    chkSectionGrids.Value = v.DrawSectionGrids
     txtFlight1.Value = CStr(v.Flight1Risers)
     txtFlight2.Value = CStr(v.Flight2Risers)
     txtFlight3.Value = CStr(v.Flight3Risers)
@@ -1188,6 +1227,11 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtLanding.Value = FormatTrim(v.Landing)
     txtWellGap.Value = FormatTrim(v.WellGap)
     SelectComboValue cboDirection, v.StartDirection
+    cboPlanStepNum.ListIndex = PlanStepModeToIndex(v.PlanStepNumMode)
+    txtPlanWallThk.Value = FormatTrim(v.PlanWallThicknessMm)
+    chkPlanHiddenSteps.Value = v.PlanShowHiddenSteps
+    chkPlanBothCut.Value = v.PlanCutBothEnds
+    chkPlanPickGrids.Value = v.PlanPickGridAxes
 
     ' Master options
     chkDimensions.Value = v.DrawDimensions
@@ -1329,6 +1373,22 @@ Private Function IndexToUpperJoint(ByVal idx As Long) As String
         Case 1: IndexToUpperJoint = "Flush"
         Case 2: IndexToUpperJoint = "BeamDrop"
         Case Else: IndexToUpperJoint = "Auto"
+    End Select
+End Function
+
+Private Function PlanStepModeToIndex(ByVal modeText As String) As Long
+    Select Case UCase$(Trim$(modeText))
+        Case "ODD": PlanStepModeToIndex = 1
+        Case "OFF": PlanStepModeToIndex = 2
+        Case Else: PlanStepModeToIndex = 0
+    End Select
+End Function
+
+Private Function IndexToPlanStepMode(ByVal idx As Long) As String
+    Select Case idx
+        Case 1: IndexToPlanStepMode = "ODD"
+        Case 2: IndexToPlanStepMode = "OFF"
+        Case Else: IndexToPlanStepMode = "ALL"
     End Select
 End Function
 
@@ -1540,6 +1600,36 @@ End Sub
 Private Sub chkBeamSections_Click()
     If mUpdating Then Exit Sub
     EnsurePreviewTabFor "SECTION"
+    RefreshPreview
+End Sub
+
+Private Sub chkSectionGrids_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
+End Sub
+
+Private Sub cboPlanStepNum_Change()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "PLAN"
+    RefreshPreview
+End Sub
+
+Private Sub chkPlanHiddenSteps_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "PLAN"
+    RefreshPreview
+End Sub
+
+Private Sub chkPlanBothCut_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "PLAN"
+    RefreshPreview
+End Sub
+
+Private Sub chkPlanPickGrids_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "PLAN"
     RefreshPreview
 End Sub
 

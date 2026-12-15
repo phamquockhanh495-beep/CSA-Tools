@@ -313,6 +313,20 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
         End If
     Next i
 
+    ' 1a. Vertical Section Grid Axes (synced from Plan View)
+    For i = 0 To m.gridCount - 1
+        wx1 = ox + m.grids(i).x * sc
+        wy1 = oy - m.grids(i).yTop * sc
+        wy2 = oy - m.grids(i).yBot * sc
+        DrawClippedLine canvas, wx1, wy1, wx1, wy2, cL, cT, cR, cB, CLR_GUIDE, 1, CSA_PEN_DASHDOT
+        If modeU = "FIT" And wx1 >= cL + 8# And wx1 <= cR - 8# Then
+            y1 = CLng(wy2)
+            If y1 > CLng(cB) - 10 Then y1 = CLng(cB) - 10
+            CSA_CanvasCircle canvas, CLng(wx1), y1, 7, CLR_DIM, CLR_BG
+            CSA_CanvasText canvas, CLng(wx1), y1 - 5, m.grids(i).label, CLR_REBAR, 8, True, CSA_ALIGN_CENTER
+        End If
+    Next i
+
     ' 1b. Beam dashed rectangles & subtle concrete hatch (05-CSA-Hatch)
     For i = 0 To m.beamHatchCount - 1
         wx1 = ox + m.beamHatches(i).x1 * sc
@@ -468,15 +482,14 @@ End Sub
 Private Sub DrawPlanCanvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSAStairInput, _
                            ByVal vLeft As Long, ByVal vTop As Long, _
                            ByVal vWidth As Long, ByVal vHeight As Long)
-    Dim msg As String, mark As String, planTitle As String, compact As Boolean
+    Dim vPrev As CSAStairInput, pm As CSAPlanModel
+    Dim msg As String, planTitle As String, compact As Boolean
     Dim padL As Long, padR As Long, padT As Long, padB As Long
-    Dim drawW As Double, drawH As Double
-    Dim run1 As Double, run2 As Double, run3 As Double, maxRun As Double
-    Dim supW As Double, landW As Double, uLandW As Double, gap As Double
-    Dim totalW As Double, totalH As Double, scalePx As Double
-    Dim ox As Double, oy As Double
-    Dim i As Long, xPx As Long, yPx As Long, yTop As Long, yBot As Long
-    Dim dir1 As String, dir2 As String, cutY As Long
+    Dim drawW As Double, drawH As Double, spanX As Double, spanY As Double
+    Dim sc As Double, ox As Double, oy As Double
+    Dim cL As Double, cT As Double, cR As Double, cB As Double
+    Dim i As Long, wx1 As Double, wy1 As Double, wx2 As Double, wy2 As Double
+    Dim colr As Long, penStyle As Long, penW As Long, rPx As Long, fillC As Long
 
     compact = (vHeight < 185)
     planTitle = CSA_Tr("PV_PLAN")
@@ -488,165 +501,126 @@ Private Sub DrawPlanCanvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSAStairInp
         Exit Sub
     End If
 
-    mark = Trim$(v.SectionMark)
-    If Len(mark) = 0 Then mark = "1-1"
-    If UCase$(Trim$(v.StartDirection)) = "DN" Then
-        dir1 = CSA_Tr("DIR_DN"): dir2 = CSA_Tr("DIR_UP")
-    Else
-        dir1 = CSA_Tr("DIR_UP"): dir2 = CSA_Tr("DIR_DN")
-    End If
+    vPrev = v
+    vPrev.InsertX = 0#: vPrev.InsertY = 0#
+    CSA_ClearPlanPickedGrids
+    CSA_BuildPlanModel vPrev, pm
 
-    padL = IIf(compact, 46, 58)
-    padR = IIf(compact, 36, 44)
-    padT = IIf(compact, 38, 56)
-    padB = IIf(compact, 14, 24)
+    padL = IIf(compact, 14, 18)
+    padR = IIf(compact, 14, 18)
+    padT = IIf(compact, 22, 28)
+    padB = IIf(compact, 10, 14)
     drawW = CDbl(vWidth - padL - padR)
     drawH = CDbl(vHeight - padT - padB)
     If drawW < 40# Then drawW = 40#
     If drawH < 36# Then drawH = 36#
+    cL = CDbl(vLeft + 4): cT = CDbl(vTop + IIf(compact, 18, 22))
+    cR = CDbl(vLeft + vWidth - 4): cB = CDbl(vTop + vHeight - 4)
 
-    supW = IIf(v.SupportWidth > 0#, v.SupportWidth, 200#)
-    landW = IIf(v.Landing > 0#, v.Landing, 1200#)
-    uLandW = IIf(v.UpperLanding > 0#, v.UpperLanding, 0#)
-    gap = v.WellGap
-    run1 = v.Flight1Risers * v.Tread
-    run2 = v.Flight2Risers * v.Tread
-    run3 = v.Flight3Risers * v.Tread
+    spanX = pm.maxX - pm.minX
+    spanY = pm.maxY - pm.minY
+    If spanX < 200# Then spanX = 200#
+    If spanY < 200# Then spanY = 200#
+    sc = drawW / spanX
+    If (drawH / spanY) < sc Then sc = drawH / spanY
+    sc = sc * 0.92
+    ox = CDbl(vLeft + padL) + (drawW - spanX * sc) * 0.5 - pm.minX * sc
+    oy = CDbl(vTop + padT) + (drawH + spanY * sc) * 0.5 + pm.minY * sc
 
-    If v.StairType = CSA_TYPE_SINGLE_FLIGHT Then
-        maxRun = run1
-        totalW = supW + run1 + uLandW + supW
-        totalH = v.Width
-    ElseIf v.StairType = CSA_TYPE_THREE_FLIGHT Then
-        maxRun = IIf(run1 >= run3, run1, run3)
-        If gap < run2 Then gap = run2
-        totalW = supW + uLandW + maxRun + landW + supW
-        totalH = 2# * v.Width + gap
-    Else
-        maxRun = IIf(run1 >= run2, run1, run2)
-        totalW = supW + uLandW + maxRun + landW + supW
-        totalH = 2# * v.Width + gap
-    End If
-
-    scalePx = drawW / totalW
-    If (drawH / totalH) < scalePx Then scalePx = drawH / totalH
-
-    ox = CDbl(vLeft + padL) + (drawW - totalW * scalePx) * 0.5
-    oy = CDbl(vTop + padT) + (drawH - totalH * scalePx) * 0.5
-
-    ' Left and right support walls/beams
-    CSA_CanvasRect canvas, CLng(ox), CLng(oy), CLng(ox + supW * scalePx), CLng(oy + totalH * scalePx), _
-                   CLR_CONCRETE, 2, CLR_FILL_CONC
-    CSA_CanvasRect canvas, CLng(ox + (totalW - supW) * scalePx), CLng(oy), _
-                   CLng(ox + totalW * scalePx), CLng(oy + totalH * scalePx), _
-                   CLR_CONCRETE, 2, CLR_FILL_CONC
-
-    If v.StairType = CSA_TYPE_SINGLE_FLIGHT Then
-        Dim fStart As Double
-        fStart = ox + supW * scalePx
-        CSA_CanvasRect canvas, CLng(fStart), CLng(oy), CLng(fStart + run1 * scalePx), CLng(oy + v.Width * scalePx), _
-                       CLR_CONCRETE, 2, CLR_BG
-        For i = 1 To v.Flight1Risers - 1
-            xPx = CLng(fStart + i * v.Tread * scalePx)
-            CSA_CanvasLine canvas, xPx, CLng(oy), xPx, CLng(oy + v.Width * scalePx), CLR_CONCRETE, 1
-        Next i
-        If uLandW > 0# Then
-            CSA_CanvasRect canvas, CLng(fStart + run1 * scalePx), CLng(oy), _
-                           CLng(fStart + (run1 + uLandW) * scalePx), CLng(oy + v.Width * scalePx), _
-                           CLR_CONCRETE, 2, CLR_FILL_LAND
+    ' 1. Grid lines & axis bubbles
+    For i = 0 To pm.gridCount - 1
+        If pm.grids(i).isVertical Then
+            wx1 = ox + pm.grids(i).coord * sc: wx2 = wx1
+            wy1 = oy - pm.grids(i).spanStart * sc: wy2 = oy - pm.grids(i).spanEnd * sc
+            DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_GUIDE, 1, CSA_PEN_DASHDOT
+            If Not compact Then
+                rPx = 6
+                CSA_CanvasCircle canvas, CLng(wx1), CLng(IIf(pm.grids(i).bubbleAtStart, wy1 + rPx, wy2 - rPx)), rPx, CLR_DIM, CLR_BG
+                CSA_CanvasText canvas, CLng(wx1), CLng(IIf(pm.grids(i).bubbleAtStart, wy1 + rPx, wy2 - rPx)) - 5, pm.grids(i).label, CLR_REBAR, 7, True, CSA_ALIGN_CENTER
+            End If
+        Else
+            wx1 = ox + pm.grids(i).spanStart * sc: wx2 = ox + pm.grids(i).spanEnd * sc
+            wy1 = oy - pm.grids(i).coord * sc: wy2 = wy1
+            DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_GUIDE, 1, CSA_PEN_DASHDOT
+            If Not compact Then
+                rPx = 6
+                CSA_CanvasCircle canvas, CLng(IIf(pm.grids(i).bubbleAtStart, wx1 - rPx, wx2 + rPx)), CLng(wy1), rPx, CLR_DIM, CLR_BG
+                CSA_CanvasText canvas, CLng(IIf(pm.grids(i).bubbleAtStart, wx1 - rPx, wx2 + rPx)), CLng(wy1) - 5, pm.grids(i).label, CLR_REBAR, 7, True, CSA_ALIGN_CENTER
+            End If
         End If
-        cutY = CLng(oy + v.Width * 0.5 * scalePx)
-        DrawArrowH canvas, CLng(fStart + 8), CLng(fStart + run1 * scalePx - 8), cutY, True, dir1
-        CSA_CanvasLine canvas, CLng(ox) - 14, cutY, CLng(ox + totalW * scalePx) + 14, cutY, CLR_REBAR, 1, CSA_PEN_DASHDOT
-        CSA_CanvasText canvas, CLng(ox) - 18, cutY - 13, mark, CLR_REBAR, 10, True, CSA_ALIGN_RIGHT
-        CSA_CanvasText canvas, CLng(ox + totalW * scalePx) + 18, cutY - 13, mark, CLR_REBAR, 10, True, CSA_ALIGN_LEFT
-    Else
-        Dim xU As Double, xF As Double, xL As Double, topFlightCount As Long
-        xU = ox + supW * scalePx
-        xF = xU + uLandW * scalePx
-        xL = xF + maxRun * scalePx
+    Next i
 
-        ' Upper landing (left) if positive
-        If uLandW > 0# Then
-            CSA_CanvasRect canvas, CLng(xU), CLng(oy), CLng(xF), CLng(oy + totalH * scalePx), _
-                           CLR_CONCRETE, 2, CLR_FILL_LAND
+    ' 2. Rectangles (slab outlines, hatched side walls, dashed beams DT1..DT4)
+    For i = 0 To pm.rectCount - 1
+        wx1 = ox + pm.rects(i).x1 * sc: wy1 = oy - pm.rects(i).y2 * sc
+        wx2 = ox + pm.rects(i).x2 * sc: wy2 = oy - pm.rects(i).y1 * sc
+        If pm.rects(i).layerName = CSA_LAYER_BEAM Then
+            colr = CLR_TIE: penStyle = CSA_PEN_DASH: penW = 1
+        ElseIf pm.rects(i).hatched Then
+            colr = CLR_HATCH: penStyle = CSA_PEN_SOLID: penW = 1
+        Else
+            colr = CLR_CONCRETE: penStyle = CSA_PEN_SOLID: penW = 2
         End If
+        DrawClippedLine canvas, wx1, wy1, wx2, wy1, cL, cT, cR, cB, colr, penW, penStyle
+        DrawClippedLine canvas, wx2, wy1, wx2, wy2, cL, cT, cR, cB, colr, penW, penStyle
+        DrawClippedLine canvas, wx2, wy2, wx1, wy2, cL, cT, cR, cB, colr, penW, penStyle
+        DrawClippedLine canvas, wx1, wy2, wx1, wy1, cL, cT, cR, cB, colr, penW, penStyle
+    Next i
 
-        ' Right landing or Three-Flight landings + middle flight
-        If v.StairType = CSA_TYPE_THREE_FLIGHT Then
-            CSA_CanvasRect canvas, CLng(xL), CLng(oy), CLng(xL + landW * scalePx), CLng(oy + v.Width * scalePx), _
-                           CLR_CONCRETE, 2, CLR_FILL_LAND
-            CSA_CanvasRect canvas, CLng(xL), CLng(oy + v.Width * scalePx), CLng(xL + landW * scalePx), CLng(oy + (v.Width + gap) * scalePx), _
-                           CLR_CONCRETE, 2, CLR_BG
-            For i = 1 To v.Flight2Risers - 1
-                yPx = CLng(oy + v.Width * scalePx + i * v.Tread * scalePx)
-                If yPx < CLng(oy + (v.Width + gap) * scalePx) Then
-                    CSA_CanvasLine canvas, CLng(xL), yPx, CLng(xL + landW * scalePx), yPx, CLR_CONCRETE, 1
+    ' 3. Lines (treads, dashed hidden steps, angled breakline, walking path, cut line)
+    For i = 0 To pm.lineCount - 1
+        wx1 = ox + pm.lines(i).x1 * sc: wy1 = oy - pm.lines(i).y1 * sc
+        wx2 = ox + pm.lines(i).x2 * sc: wy2 = oy - pm.lines(i).y2 * sc
+        penStyle = CSA_PEN_SOLID: penW = 1
+        If UCase$(pm.lines(i).linetypeName) = "DASHED" Then
+            penStyle = CSA_PEN_DASH
+        ElseIf UCase$(pm.lines(i).linetypeName) = "CENTER" Then
+            penStyle = CSA_PEN_DASHDOT
+        End If
+        Select Case pm.lines(i).layerName
+            Case CSA_LAYER_HATCH: colr = CLR_HATCH
+            Case CSA_LAYER_CUT: colr = CLR_CUT: penW = 2
+            Case CSA_LAYER_SYMBOL: colr = CLR_REBAR
+            Case CSA_LAYER_BEAM: colr = CLR_TIE
+            Case CSA_LAYER_GRID: colr = CLR_GUIDE
+            Case Else: colr = CLR_CONCRETE
+        End Select
+        DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, colr, penW, penStyle
+    Next i
+
+    ' 4. Circles (walking path start dot)
+    For i = 0 To pm.circleCount - 1
+        wx1 = ox + pm.circles(i).cx * sc: wy1 = oy - pm.circles(i).cy * sc
+        rPx = CLng(pm.circles(i).radius * sc)
+        If rPx < 2 Then rPx = 2
+        fillC = IIf(pm.circles(i).filled, CLR_REBAR, -1)
+        CSA_CanvasCircle canvas, CLng(wx1), CLng(wy1), rPx, CLR_REBAR, fillC
+    Next i
+
+    ' 5. MATCATSAN1 section cut markers
+    For i = 0 To pm.cutSymCount - 1
+        wx1 = ox + pm.cutSyms(i).x * sc: wy1 = oy - pm.cutSyms(i).y * sc
+        rPx = IIf(compact, 5, 7)
+        CSA_CanvasCircle canvas, CLng(wx1), CLng(wy1), rPx, CLR_REBAR, CLR_BG
+        CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 5, pm.cutSyms(i).mark, CLR_REBAR, 8, True, CSA_ALIGN_CENTER
+        If pm.cutSyms(i).bothEnds Then
+            wx2 = ox + pm.cutSyms(i).x2 * sc: wy2 = oy - pm.cutSyms(i).y2 * sc
+            CSA_CanvasCircle canvas, CLng(wx2), CLng(wy2), rPx, CLR_REBAR, CLR_BG
+            CSA_CanvasText canvas, CLng(wx2), CLng(wy2) - 5, pm.cutSyms(i).mark, CLR_REBAR, 8, True, CSA_ALIGN_CENTER
+        End If
+    Next i
+
+    ' 6. Plan Texts (step numbers, DT1..DT4, FFL) when non-compact
+    If Not compact Then
+        For i = 0 To pm.textCount - 1
+            wx1 = ox + pm.texts(i).x * sc: wy1 = oy - pm.texts(i).y * sc
+            If wx1 >= cL + 6# And wx1 <= cR - 6# And wy1 >= cT + 6# And wy1 <= cB - 6# Then
+                If Len(pm.texts(i).caption) <= 3 Then
+                    CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 4, pm.texts(i).caption, CLR_TEXT, 7, True, CSA_ALIGN_CENTER
+                Else
+                    CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 5, pm.texts(i).caption, CLR_DIM, 8, True, CSA_ALIGN_CENTER
                 End If
-            Next i
-            CSA_CanvasRect canvas, CLng(xL), CLng(oy + (v.Width + gap) * scalePx), CLng(xL + landW * scalePx), CLng(oy + totalH * scalePx), _
-                           CLR_CONCRETE, 2, CLR_FILL_LAND
-            topFlightCount = v.Flight3Risers
-        Else
-            CSA_CanvasRect canvas, CLng(xL), CLng(oy), CLng(xL + landW * scalePx), CLng(oy + totalH * scalePx), _
-                           CLR_CONCRETE, 2, CLR_FILL_LAND
-            topFlightCount = v.Flight2Risers
-        End If
-
-        ' Upper flight (top band in plan)
-        yTop = CLng(oy)
-        yBot = CLng(oy + v.Width * scalePx)
-        CSA_CanvasRect canvas, CLng(xF), yTop, CLng(xL), yBot, CLR_CONCRETE, 2, CLR_BG
-        For i = 1 To topFlightCount - 1
-            xPx = CLng(xF + i * v.Tread * scalePx)
-            If xPx < CLng(xL) Then CSA_CanvasLine canvas, xPx, yTop, xPx, yBot, CLR_CONCRETE, 1
-        Next i
-        DrawArrowH canvas, CLng(xL - 8), CLng(xF + 8), (yTop + yBot) \ 2, False, dir2
-
-        ' Stairwell gap
-        If gap > 0# Then
-            CSA_CanvasRect canvas, CLng(xF), yBot, CLng(xL), CLng(oy + (v.Width + gap) * scalePx), _
-                           CLR_BORDER, 1, CLR_GRID
-        End If
-
-        ' Lower flight (bottom band in plan)
-        yTop = CLng(oy + (v.Width + gap) * scalePx)
-        yBot = CLng(oy + totalH * scalePx)
-        CSA_CanvasRect canvas, CLng(xF), yTop, CLng(xL), yBot, CLR_CONCRETE, 2, CLR_BG
-        For i = 1 To v.Flight1Risers - 1
-            xPx = CLng(xF + i * v.Tread * scalePx)
-            If xPx < CLng(xL) Then CSA_CanvasLine canvas, xPx, yTop, xPx, yBot, CLR_CONCRETE, 1
-        Next i
-        DrawArrowH canvas, CLng(xF + 8), CLng(xL - 8), (yTop + yBot) \ 2, True, dir1
-
-        ' Section cut line across lower flight
-        cutY = (yTop + yBot) \ 2
-        CSA_CanvasLine canvas, CLng(ox) - 14, cutY, CLng(ox + totalW * scalePx) + 14, cutY, CLR_REBAR, 1, CSA_PEN_DASHDOT
-        CSA_CanvasText canvas, CLng(ox) - 18, cutY - 13, mark, CLR_REBAR, 10, True, CSA_ALIGN_RIGHT
-        CSA_CanvasText canvas, CLng(ox + totalW * scalePx) + 18, cutY - 13, mark, CLR_REBAR, 10, True, CSA_ALIGN_LEFT
-    End If
-
-    ' Plan Dimensions
-    If v.DrawDimensions Then
-        Dim topDim1 As Long, topDim2 As Long, leftDimX As Long
-        topDim1 = CLng(oy) - 10
-        topDim2 = topDim1 - 15
-        leftDimX = CLng(ox) - 16
-        If v.StairType = CSA_TYPE_SINGLE_FLIGHT Then
-            DrawDimH canvas, CLng(ox + supW * scalePx), CLng(ox + (supW + run1) * scalePx), topDim1, Format$(run1, "0")
-            If uLandW > 0# Then
-                DrawDimH canvas, CLng(ox + (supW + run1) * scalePx), CLng(ox + (totalW - supW) * scalePx), topDim1, Format$(uLandW, "0")
             End If
-        Else
-            If uLandW > 0# Then
-                DrawDimH canvas, CLng(ox + supW * scalePx), CLng(ox + (supW + uLandW) * scalePx), topDim1, Format$(uLandW, "0")
-            End If
-            DrawDimH canvas, CLng(ox + (supW + uLandW) * scalePx), CLng(ox + (supW + uLandW + maxRun) * scalePx), topDim1, Format$(maxRun, "0")
-            DrawDimH canvas, CLng(ox + (supW + uLandW + maxRun) * scalePx), CLng(ox + (totalW - supW) * scalePx), topDim1, Format$(landW, "0")
-        End If
-        If Not compact Then
-            DrawDimH canvas, CLng(ox + supW * scalePx), CLng(ox + (totalW - supW) * scalePx), topDim2, Format$(totalW - 2# * supW, "0")
-        End If
-        DrawDimV canvas, leftDimX, CLng(oy), CLng(oy + v.Width * scalePx), Format$(v.Width, "0")
+        Next i
     End If
 End Sub
