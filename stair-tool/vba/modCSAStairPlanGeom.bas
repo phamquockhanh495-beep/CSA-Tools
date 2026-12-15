@@ -949,7 +949,7 @@ Private Sub AddAngledBreakline(ByRef m As CSAPlanModel, ByVal x1 As Double, ByVa
                                ByVal x2 As Double, ByVal y2 As Double, ByVal layerName As String)
     Dim dx As Double, dy As Double, segLen As Double, ux As Double, uy As Double, nx As Double, ny As Double
     Dim gap As Double, zigHalf As Double, zigAmp As Double, mx As Double, my As Double
-    Dim side As Long, sgn As Double, ox As Double, oy As Double
+    Dim side As Long, sideSign As Double, ox As Double, oy As Double
     Dim p0x As Double, p0y As Double, p1x As Double, p1y As Double, p2x As Double, p2y As Double
     Dim p3x As Double, p3y As Double, p4x As Double, p4y As Double, p5x As Double, p5y As Double
 
@@ -962,8 +962,8 @@ Private Sub AddAngledBreakline(ByRef m As CSAPlanModel, ByVal x1 As Double, ByVa
     mx = (x1 + x2) * 0.5: my = (y1 + y2) * 0.5
 
     For side = 0 To 1
-        sgn = IIf(side = 0, -0.5, 0.5)
-        ox = nx * gap * sgn: oy = ny * gap * sgn
+        sideSign = IIf(side = 0, -0.5, 0.5)
+        ox = nx * gap * sideSign: oy = ny * gap * sideSign
         p0x = x1 + ox - ux * 55#: p0y = y1 + oy - uy * 55#
         p1x = mx + ox - ux * zigHalf: p1y = my + oy - uy * zigHalf
         p2x = mx + ox - ux * (zigHalf * 0.25) + nx * zigAmp: p2y = my + oy - uy * (zigHalf * 0.25) + ny * zigAmp

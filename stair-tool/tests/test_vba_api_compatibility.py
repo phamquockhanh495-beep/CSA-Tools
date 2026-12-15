@@ -157,7 +157,9 @@ class VbaApiCompatibilityTests(unittest.TestCase):
 
     def test_no_vba_reserved_keywords_as_identifiers(self):
         forbidden = ('scale', 'line', 'circle', 'pset', 'input', 'print',
-                     'write', 'open', 'close', 'lock', 'stop', 'step')
+                     'write', 'open', 'close', 'lock', 'stop', 'step',
+                     'sgn', 'abs', 'fix', 'int', 'len', 'mid', 'mod',
+                     'spc', 'tab', 'cbool', 'cdbl', 'cint', 'clng', 'cstr')
         files = list(VBA.glob('*.bas')) + list(UI.glob('*.cls')) + [UI / 'frmCSAStair.code.bas']
         for path in files:
             for lineno, raw in enumerate(path.read_text().splitlines(), 1):
