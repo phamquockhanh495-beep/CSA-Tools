@@ -18,21 +18,21 @@ Public Function CSA_ValidateInput(ByRef v As CSAStairInput, ByRef message As Str
     Select Case v.StairType
         Case CSA_TYPE_SINGLE_FLIGHT
             If v.Flight1Risers < 1 Then message = CSA_Tr("ERR_SINGLE_RISER"): Exit Function
-            totalRisers = v.Flight1Risers
         Case CSA_TYPE_THREE_FLIGHT
             If v.Landing <= 0# Then message = CSA_Tr("ERR_THREE_LAND"): Exit Function
             If v.Flight1Risers < 1 Or v.Flight2Risers < 1 Or v.Flight3Risers < 1 Then
                 message = CSA_Tr("ERR_THREE_RISERS"): Exit Function
             End If
-            totalRisers = v.Flight1Risers + v.Flight2Risers + v.Flight3Risers
         Case Else
             If v.Landing <= 0# Then message = CSA_Tr("ERR_TWO_LAND"): Exit Function
             If v.Flight1Risers < 1 Or v.Flight2Risers < 1 Then
                 message = CSA_Tr("ERR_TWO_RISERS"): Exit Function
             End If
-            totalRisers = v.Flight1Risers + v.Flight2Risers
     End Select
 
+    ' Section draws 1 cut flight (including final concrete riser onto landing);
+    ' Flight 1 matches that cut flight clear rise, while Flight 2 / 3 are display-only on Plan.
+    totalRisers = v.Flight1Risers
     If Abs(totalRisers * v.Riser - v.FloorHeight) > 0.5 Then
         message = CSA_Tr("ERR_RISER_SUM_1") & CStr(totalRisers) & " x " & Format$(v.Riser, "0.##") & _
                   CSA_Tr("ERR_RISER_SUM_2") & Format$(v.FloorHeight, "0.##") & " mm)."

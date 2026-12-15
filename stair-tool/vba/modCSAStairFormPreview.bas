@@ -515,11 +515,12 @@ Private Sub DrawPlanCanvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSAStairInp
     CSA_ClearPlanPickedGrids
     CSA_BuildPlanModel vPrev, pm
 
-    ' Frame tightly around the actual stair body (not outer dim margins) so details are 2.2x larger!
+    ' Frame tightly around the actual stair body in its true CAD orientation
+    ' (so toggling Rotate 90 deg updates the preview orientation immediately!)
     winMinX = pm.stairMinX - 280#: winMaxX = pm.stairMaxX + 280#
     winMinY = pm.stairMinY - 220#: winMaxY = pm.stairMaxY + 220#
     spanX = winMaxX - winMinX: spanY = winMaxY - winMinY
-    rot90 = (spanY > spanX * 1.15) ' Auto-fit tall portrait 2-flight plan horizontally in landscape preview
+    rot90 = False
 
     If modeU = "LOWER" Then
         If rot90 Then

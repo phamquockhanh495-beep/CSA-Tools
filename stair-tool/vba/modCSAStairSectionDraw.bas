@@ -1458,24 +1458,25 @@ Private Sub DrawDefpointsFrame(ByVal space As Object, ByVal doc As Object, _
     TrackEntity pl, "Defpoints", appTag, created
 End Sub
 
-Private Function DrawBeamDetailNote(ByVal space As Object, ByVal shelfX As Double, ByVal shelfY As Double, _
+Private Function DrawBeamDetailNote(ByVal space As Object, ByVal targetBubbleCx As Double, ByVal shelfY As Double, _
                                     ByVal markText As String, ByVal barSpecText As String, _
                                     ByVal hasBarNote As Boolean, ByVal arialStyle As String, _
                                     ByVal dimTextH As Double, ByVal appTag As String, _
                                     ByVal created As Collection, ByVal beamCreated As Collection) As Double
-    ' Inserts CSA_Sohieu-KCthep at (shelfX, shelfY) with text above equator on LEFT of bubble
-    ' and returns the exact X where the horizontal leader meets the left rim of the mark circle.
+    ' Inserts CSA_Sohieu-KCthep with text above equator on LEFT of bubble, aligning the
+    ' mark bubble circle center to exact X = targetBubbleCx so (1), (5), (2) line up vertically.
+    ' Returns the exact X where the horizontal leader meets the left rim of the mark circle.
     Dim margin As Double, noteObj As Object, textAtt As Object
     Dim nLx As Double, nLy As Double, nHx As Double, nHy As Double
     Dim tLx As Double, tLy As Double, tHx As Double, tHy As Double
     Dim rad As Double, origCx As Double, origCy As Double, moveDx As Double, moveDy As Double
-    Dim shX As Double, shY As Double, circX As Double, rCirc As Double
+    Dim shX As Double, shY As Double, circX As Double, rCirc As Double, specRightX As Double
     Dim circObj As Object, markObj As Object, specObj As Object
 
     margin = IIf(0.2 * dimTextH > 10#, 0.2 * dimTextH, 10#)
     If hasBarNote Then
         Set noteObj = TryInsertSectionBlock(space, "CSA_Sohieu-KCthep", CSA_LAYER_SYMBOL, _
-                                            CSA_Point3D(shelfX, shelfY, 0#), 1#, _
+                                            CSA_Point3D(targetBubbleCx, shelfY, 0#), 1#, _
                                             Array("SH", "DK-KC"), Array(markText, barSpecText), _
                                             appTag, created)
         If Not noteObj Is Nothing Then
@@ -1494,19 +1495,15 @@ Private Function DrawBeamDetailNote(ByVal space As Object, ByVal shelfX As Doubl
                         textAtt.Update
                         noteObj.Update
                         On Error GoTo 0
-                        If TryGetBBox(textAtt, tLx, tLy, tHx, tHy) Then
-                            shX = shelfX - tLx
-                            shY = shelfY - origCy
-                            On Error Resume Next
-                            noteObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(shX, shY, 0#)
-                            noteObj.Update
-                            On Error GoTo 0
-                            DrawBeamDetailNote = origCx + shX - rad
-                            Exit Function
-                        End If
                     End If
                 End If
-                DrawBeamDetailNote = shelfX + 260#
+                shX = targetBubbleCx - origCx
+                shY = shelfY - origCy
+                On Error Resume Next
+                noteObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(shX, shY, 0#)
+                noteObj.Update
+                On Error GoTo 0
+                DrawBeamDetailNote = targetBubbleCx - rad
                 Exit Function
             End If
         End If
@@ -1514,9 +1511,15 @@ Private Function DrawBeamDetailNote(ByVal space As Object, ByVal shelfX As Doubl
 
     ' Clean vector fallback if CSA_Sohieu-KCthep is not defined in the DWG
     rCirc = IIf(0.85 * dimTextH > 45#, 0.85 * dimTextH, 45#)
-    circX = shelfX + 280# + rCirc
-    Set specObj = DrawSecTextAt(space, shelfX + 10#, shelfY + margin, dimTextH, barSpecText, _
+    circX = targetBubbleCx
+    specRightX = circX - rCirc - margin
+    Set specObj = DrawSecTextAt(space, specRightX, shelfY + margin, dimTextH, barSpecText, _
                                 CSA_LAYER_SYMBOL, False, arialStyle, appTag, created)
+    On Error Resume Next
+    specObj.Alignment = 2 ' acAlignmentRight
+    specObj.TextAlignmentPoint = CSA_Point3D(specRightX, shelfY + margin, 0#)
+    Err.Clear
+    On Error GoTo 0
     beamCreated.Add specObj
     Set circObj = space.AddCircle(CSA_Point3D(circX, shelfY, 0#), rCirc)
     TrackEntity circObj, CSA_LAYER_SYMBOL, appTag, created
@@ -1537,12 +1540,13 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
     ' Draws a standard stair-beam cross-section detail DT1..DT4 (image_7):
     ' - Concrete section [bx, bx+b] x [by, by+h] on 21-CSA-BD
     ' - Rounded stirrup on 19-CSA-Tie + 4 corner bars (2T16 top / 2T16 bot) on 18-CSA-Reinf
-    ' - Top/bottom/stirrup callouts (1, 2, 5) on right + width/height dims + Cao do + underlined title + Defpoints frame.
-    Dim b As Double, h As Double, c As Double, rTie As Double
+    ' - Top/bottom/stirrup callouts (1, 5, 2) vertically aligned at targetBubbleCx
+    ' - Width/height dims with extension legs touching concrete beam edges + Cao do + title + Defpoints frame.
+    Dim b As Double, h As Double, c As Double, rTie As Double, scMult As Double
     Dim boxCoords(0 To 7) As Double, tieCoords(0 To 15) As Double
     Dim pl As Object, ln As Object, dotRec As CSASecDot, dimRec As CSASecDim, dObj As Object
     Dim dX1 As Double, dX2 As Double, dYBot As Double, dYTop As Double
-    Dim topShelfY As Double, midShelfY As Double, botShelfY As Double, shelfX As Double, farX As Double
+    Dim topShelfY As Double, midShelfY As Double, botShelfY As Double, targetBubbleCx As Double, farX As Double
     Dim p0 As CSAPt2D, p1 As CSAPt2D, p2 As CSAPt2D, ldr As Object
     Dim blkObj As Object, mtxt As Object, titleStr As String, scaleStr As String, mtxtStr As String
     Dim bCm As Long, hCm As Long, beamCreated As Collection
@@ -1553,6 +1557,8 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
     If c < 15# Then c = 25#
     If 2# * c >= b - 24# Then c = (b - 24#) * 0.5
     If 2# * c >= h - 24# Then c = (h - 24#) * 0.5
+    scMult = CSA_ParseScaleDenom(bd.scaleText) / 25#
+    If scMult < 0.5 Then scMult = 1#
     ' Fillet radius rTie = 18 mm wraps concentrically around CHAM THEP @ 0.85 scale (dot R ~ 12.5 mm + tie clearance)
     rTie = 18#
     If rTie > (b - 2# * c) * 0.35 Then rTie = (b - 2# * c) * 0.35
@@ -1598,19 +1604,20 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
     dotRec.cx = dX1: dotRec.cy = dYTop: DrawSolidRebarDot space, dotRec, CSA_LAYER_REBAR, hasDotBlock, appTag, created, CSA_BEAM_DOT_BLOCK_SCALE
 
     ' 4. Rebar callouts on RIGHT side: (1) Top 2T16, (5) Stirrup T8-100, (2) Bottom 2T16
-    shelfX = bx + b + 160#
+    '    All 3 mark bubbles vertically aligned at exact X = targetBubbleCx.
+    targetBubbleCx = bx + b + 480# * scMult
     topShelfY = by + h + 130#
     midShelfY = by + h * 0.5
     botShelfY = by - 130#
 
     ' Top bars (1)
-    farX = DrawBeamDetailNote(space, shelfX, topShelfY, "1", bd.topBarSpec, hasBarNote, arialStyle, dimTextH, appTag, created, beamCreated)
+    farX = DrawBeamDetailNote(space, targetBubbleCx, topShelfY, "1", bd.topBarSpec, hasBarNote, arialStyle, dimTextH, appTag, created, beamCreated)
     Set ln = space.AddLine(CSA_Point3D(dX1, dYTop, 0#), CSA_Point3D(dX1, topShelfY, 0#)): TrackEntity ln, CSA_LAYER_DIM, appTag, created: beamCreated.Add ln
     Set ln = space.AddLine(CSA_Point3D(dX2, dYTop, 0#), CSA_Point3D(dX2, topShelfY, 0#)): TrackEntity ln, CSA_LAYER_DIM, appTag, created: beamCreated.Add ln
     Set ln = space.AddLine(CSA_Point3D(dX1, topShelfY, 0#), CSA_Point3D(farX, topShelfY, 0#)): TrackEntity ln, CSA_LAYER_DIM, appTag, created: beamCreated.Add ln
 
     ' Stirrup (5) - pure horizontal 2-point leader with Architectural tick on right stirrup leg
-    farX = DrawBeamDetailNote(space, shelfX, midShelfY, "5", bd.tieSpec, hasBarNote, arialStyle, dimTextH, appTag, created, beamCreated)
+    farX = DrawBeamDetailNote(space, targetBubbleCx, midShelfY, "5", bd.tieSpec, hasBarNote, arialStyle, dimTextH, appTag, created, beamCreated)
     p0 = CSA_Pt(bx + b - c, midShelfY): p1 = p0: p2 = CSA_Pt(farX, midShelfY)
     Set ldr = TryAddCalloutLeader(space, p0, p1, p2, False, CSA_LAYER_DIM, dimStyleUse, hasDimStyle, tickSize, appTag, created)
     If Not ldr Is Nothing Then
@@ -1622,23 +1629,41 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
     End If
 
     ' Bottom bars (2)
-    farX = DrawBeamDetailNote(space, shelfX, botShelfY, "2", bd.botBarSpec, hasBarNote, arialStyle, dimTextH, appTag, created, beamCreated)
+    farX = DrawBeamDetailNote(space, targetBubbleCx, botShelfY, "2", bd.botBarSpec, hasBarNote, arialStyle, dimTextH, appTag, created, beamCreated)
     Set ln = space.AddLine(CSA_Point3D(dX1, dYBot, 0#), CSA_Point3D(dX1, botShelfY, 0#)): TrackEntity ln, CSA_LAYER_DIM, appTag, created: beamCreated.Add ln
     Set ln = space.AddLine(CSA_Point3D(dX2, dYBot, 0#), CSA_Point3D(dX2, botShelfY, 0#)): TrackEntity ln, CSA_LAYER_DIM, appTag, created: beamCreated.Add ln
     Set ln = space.AddLine(CSA_Point3D(dX1, botShelfY, 0#), CSA_Point3D(farX, botShelfY, 0#)): TrackEntity ln, CSA_LAYER_DIM, appTag, created: beamCreated.Add ln
 
-    ' 5. Width & Height dimensions
+    ' 5. Width & Height dimensions with extension legs touching concrete beam edges
     dimRec.specName = bd.nameText & "_w": dimRec.kind = "H"
     dimRec.x1 = bx: dimRec.y1 = by + h: dimRec.x2 = bx + b: dimRec.y2 = by + h
     dimRec.locX = bx + b * 0.5: dimRec.locY = by + h + 260#: dimRec.overrideText = "": dimRec.layerName = CSA_LAYER_DIM
     Set dObj = DrawSecDim(space, dimRec, CSA_LAYER_DIM, dimStyleUse, hasDimStyle, appTag, created)
-    If Not dObj Is Nothing Then beamCreated.Add dObj
+    If Not dObj Is Nothing Then
+        On Error Resume Next
+        dObj.ExtLine1Suppress = False
+        dObj.ExtLine2Suppress = False
+        dObj.ExtensionLineOffset = 0#
+        dObj.Update
+        Err.Clear
+        On Error GoTo 0
+        beamCreated.Add dObj
+    End If
 
     dimRec.specName = bd.nameText & "_h": dimRec.kind = "V"
     dimRec.x1 = bx: dimRec.y1 = by: dimRec.x2 = bx: dimRec.y2 = by + h
     dimRec.locX = bx - 220#: dimRec.locY = by + h * 0.5: dimRec.overrideText = "": dimRec.layerName = CSA_LAYER_DIM
     Set dObj = DrawSecDim(space, dimRec, CSA_LAYER_DIM, dimStyleUse, hasDimStyle, appTag, created)
-    If Not dObj Is Nothing Then beamCreated.Add dObj
+    If Not dObj Is Nothing Then
+        On Error Resume Next
+        dObj.ExtLine1Suppress = False
+        dObj.ExtLine2Suppress = False
+        dObj.ExtensionLineOffset = 0#
+        dObj.Update
+        Err.Clear
+        On Error GoTo 0
+        beamCreated.Add dObj
+    End If
 
     ' 6. Top-left elevation mark (Cao do)
     If hasCaoDo Then
@@ -1657,7 +1682,7 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
     On Error Resume Next
     mtxt.AttachmentPoint = 2 ' acAttachmentPointTopCenter
     mtxt.InsertionPoint = CSA_Point3D(bx + b * 0.5 + 160#, by - 360#, 0#)
-    mtxt.Height = 125# * (CSA_ParseScaleDenom(bd.scaleText) / 25#)
+    mtxt.Height = 125# * scMult
     If Len(arialStyle) > 0 Then mtxt.StyleName = arialStyle
     Err.Clear
     On Error GoTo 0

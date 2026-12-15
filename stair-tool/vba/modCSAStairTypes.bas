@@ -100,6 +100,9 @@ Public Type CSAStairInput
     PlanCutBothEnds As Boolean    ' False = 1-end MATCATSAN1 + hook; True = 2-end MATCATSAN1
     PlanPickGridAxes As Boolean   ' True = prompt user to pick CAD grid lines on Plan draw
     PlanWallThicknessMm As Double ' Optional side wall thickness (mm; 0 = off)
+    PlanWallLeft As Boolean       ' True = draw left side wall (top wall on 1-flight)
+    PlanWallRight As Boolean      ' True = draw right side wall (bottom wall on 1-flight)
+    PlanRotate90 As Boolean       ' True = rotate Plan View orientation by 90 degrees
 
     ' Master switches & Lisp v5.6 Section presentation options
     DrawDimensions As Boolean
@@ -295,14 +298,17 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.WellGap = 200#
     v.SupportWidth = v.LowOuterBeamW
     v.Slab = v.InclinedSlab
-    v.Flight1Risers = v.FlightSteps
-    v.Flight2Risers = v.FlightSteps
+    v.Flight1Risers = v.LowerSteps + v.FlightSteps
+    v.Flight2Risers = v.Flight1Risers
     v.Flight3Risers = 0
     v.PlanStepNumMode = "ALL"
     v.PlanShowHiddenSteps = True
     v.PlanCutBothEnds = False
     v.PlanPickGridAxes = True
     v.PlanWallThicknessMm = 200#
+    v.PlanWallLeft = True
+    v.PlanWallRight = True
+    v.PlanRotate90 = False
 
     ' Display & section options
     v.DrawDimensions = True
@@ -351,26 +357,21 @@ Public Function CSA_DefaultInput() As CSAStairInput
 End Function
 
 Public Function CSA_TotalRisers(ByRef v As CSAStairInput) As Long
-    Select Case v.StairType
-        Case CSA_TYPE_SINGLE_FLIGHT
-            CSA_TotalRisers = v.Flight1Risers
-        Case CSA_TYPE_THREE_FLIGHT
-            CSA_TotalRisers = v.Flight1Risers + v.Flight2Risers + v.Flight3Risers
-        Case Else
-            CSA_TotalRisers = v.Flight1Risers + v.Flight2Risers
-    End Select
+    ' Section represents 1 cut flight (Flight 1); Flight 2/3 are display-only on Plan View.
+    CSA_TotalRisers = v.Flight1Risers
 End Function
 
 Public Sub CSA_DistributeRisers(ByRef v As CSAStairInput)
-    ' On DST Section, FlightSteps represents the step count of ONE inclined flight.
-    ' Sync Plan View Flight 1 / 2 / 3 risers directly with FlightSteps per flight.
+    ' Section draws 1 cut flight (LowerSteps + FlightSteps, including the final concrete
+    ' riser onto the upper landing). That exact total is Flight 1 on Plan View; Flight 2/3
+    ' are display-only on Plan View and never added into single-flight rise validation.
     Dim flSteps As Long
-    If v.FlightSteps > 0 Then
-        flSteps = v.FlightSteps
+    If v.LowerSteps + v.FlightSteps > 0 Then
+        flSteps = v.LowerSteps + v.FlightSteps
     ElseIf v.Riser > 0# And v.FloorHeight > 0# Then
         flSteps = CLng(Int(v.FloorHeight / v.Riser + 0.5))
     Else
-        flSteps = 10
+        flSteps = 12
     End If
     If flSteps < 1 Then flSteps = 1
     Select Case v.StairType
@@ -433,6 +434,9 @@ Public Sub CSA_SaveUserSettings(ByRef v As CSAStairInput)
     SaveSetting APP_KEY, SEC_KEY, "PlanShowHiddenSteps", IIf(v.PlanShowHiddenSteps, "1", "0")
     SaveSetting APP_KEY, SEC_KEY, "PlanPickGridAxes", IIf(v.PlanPickGridAxes, "1", "0")
     SaveSetting APP_KEY, SEC_KEY, "PlanWallThicknessMm", CSA_FormatMTextNum(v.PlanWallThicknessMm)
+    SaveSetting APP_KEY, SEC_KEY, "PlanWallLeft", IIf(v.PlanWallLeft, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "PlanWallRight", IIf(v.PlanWallRight, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "PlanRotate90", IIf(v.PlanRotate90, "1", "0")
     SaveSetting APP_KEY, SEC_KEY, "DrawDimensions", IIf(v.DrawDimensions, "1", "0")
     SaveSetting APP_KEY, SEC_KEY, "PreviewRebar", IIf(v.PreviewRebar, "1", "0")
     SaveSetting APP_KEY, SEC_KEY, "CreateLayers", IIf(v.CreateLayers, "1", "0")
@@ -529,6 +533,9 @@ Public Function CSA_LoadUserSettings(ByRef v As CSAStairInput) As Boolean
     v.PlanCutBothEnds = False
     v.PlanPickGridAxes = RegBool(APP_KEY, SEC_KEY, "PlanPickGridAxes", v.PlanPickGridAxes)
     v.PlanWallThicknessMm = RegDbl(APP_KEY, SEC_KEY, "PlanWallThicknessMm", v.PlanWallThicknessMm)
+    v.PlanWallLeft = RegBool(APP_KEY, SEC_KEY, "PlanWallLeft", v.PlanWallLeft)
+    v.PlanWallRight = RegBool(APP_KEY, SEC_KEY, "PlanWallRight", v.PlanWallRight)
+    v.PlanRotate90 = RegBool(APP_KEY, SEC_KEY, "PlanRotate90", v.PlanRotate90)
     v.DrawDimensions = RegBool(APP_KEY, SEC_KEY, "DrawDimensions", v.DrawDimensions)
     v.PreviewRebar = RegBool(APP_KEY, SEC_KEY, "PreviewRebar", v.PreviewRebar)
     v.CreateLayers = RegBool(APP_KEY, SEC_KEY, "CreateLayers", v.CreateLayers)

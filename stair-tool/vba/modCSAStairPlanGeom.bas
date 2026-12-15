@@ -225,6 +225,10 @@ Public Sub CSA_BuildPlanModel(ByRef v As CSAStairInput, ByRef m As CSAPlanModel)
     m.titleText = CSA_Tr("CAD_TITLE_PLAN") & titleText
     m.titleScaleText = CSA_Tr("CAD_SCALE_PREFIX") & m.scaleText
     m.titleLayer = CSA_LAYER_TEXT
+
+    If v.PlanRotate90 Then
+        RotatePlanModel90 m, v.InsertX, v.InsertY, (v.StairType = CSA_TYPE_TWO_FLIGHT)
+    End If
 End Sub
 
 ' =============================================================================
@@ -235,32 +239,36 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
                                ByVal scMult As Double, ByVal gridScale As Double, _
                                ByVal symScale As Double, ByVal beamHatchSc As Double)
     Dim x0 As Double, y0 As Double
-    Dim wFlight As Double, gap As Double, innerW As Double, wallT As Double
+    Dim wFlight As Double, gap As Double, innerW As Double, wallT As Double, wallL As Double, wallR As Double
     Dim l1 As Double, l2 As Double, l3 As Double, totalL As Double
-    Dim n1 As Long, n2 As Long, tread As Double
+    Dim n1 As Long, n2 As Long, n2Loop As Long, tread As Double
     Dim xF1L As Double, xF1R As Double, xF2L As Double, xF2R As Double
     Dim yL1 As Double, yL2 As Double, yTop As Double
-    Dim cutYL As Double, cutYR As Double, cutDx As Double, cutDy As Double, cutLen As Double, nyCut As Double
+    Dim cutMid As Double, cutYL As Double, cutYR As Double, cutDx As Double, cutDy As Double, cutLen As Double, nyCut As Double
     Dim yShift As Double, yVisL As Double, yVisR As Double, yHidL As Double, yHidR As Double
     Dim yPos As Double, yMid As Double, xVisSplit As Double, xHidSplit As Double
     Dim i As Long, stepNo As Long, stepModeU As String, showHidden As Boolean, isAbove As Boolean
     Dim wX1 As Double, wX2 As Double, wYLand As Double, wYEnd As Double
     Dim cutX As Double, bW As Double, bH As Double, lblOffY As Double
     Dim gx() As CSAGridRef, gxN As Long, gy() As CSAGridRef, gyN As Long
-    Dim xDim1 As Double, xDim2 As Double, yDim1 As Double, yDim2 As Double, stepOv As String
+    Dim xDim1 As Double, xDim2 As Double, yDim1 As Double, yDim2 As Double, yDimOrigin As Double, stepOv As String
 
     x0 = v.InsertX: y0 = v.InsertY
     wFlight = IIf(v.FlightWidthMm > 200#, v.FlightWidthMm, IIf(v.Width > 200#, v.Width, 1200#))
     gap = IIf(v.WellGap >= 0#, v.WellGap, 200#)
     innerW = 2# * wFlight + gap
     wallT = IIf(v.PlanWallThicknessMm > 0#, v.PlanWallThicknessMm, 0#)
+    wallL = IIf(v.PlanWallLeft And wallT > 1#, wallT, 0#)
+    wallR = IIf(v.PlanWallRight And wallT > 1#, wallT, 0#)
 
-    n1 = IIf(v.Flight1Risers > 0, v.Flight1Risers, IIf(v.FlightSteps > 0, v.FlightSteps, 12))
+    n1 = IIf(v.Flight1Risers > 0, v.Flight1Risers, IIf(v.LowerSteps + v.FlightSteps > 0, v.LowerSteps + v.FlightSteps, 12))
     n2 = IIf(v.Flight2Risers > 0, v.Flight2Risers, n1)
-    If v.FlightRunLen > 100# And v.FlightSteps > 0 Then
+    If v.Tread > 50# Then
+        tread = v.Tread
+    ElseIf v.FlightRunLen > 100# And v.FlightSteps > 0 Then
         tread = v.FlightRunLen / CDbl(v.FlightSteps)
     Else
-        tread = IIf(v.Tread > 100#, v.Tread, 280#)
+        tread = 280#
     End If
     l1 = IIf(v.LowerLandingLen > 0#, v.LowerLandingLen, IIf(v.UpperLanding > 0#, v.UpperLanding, 1500#))
     l2 = CDbl(n1) * tread
@@ -275,24 +283,26 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
     showHidden = v.PlanShowHiddenSteps
     lblOffY = 75# * scMult
 
-    ' 1. Resolve CAD grid axes (picked from CAD or auto-aligned to outer beams / side walls)
+    ' 1. Resolve CAD grid axes (picked from CAD or auto-aligned to outer beams / active side walls)
     ResolvePlanGrids gx, gxN, gy, gyN, _
-                     x0 - wallT * 0.5, x0 + innerW + wallT * 0.5, _
+                     x0 - wallL * 0.5, x0 + innerW + wallR * 0.5, _
                      y0 + IIf(v.LowOuterBeamW > 0.5, v.LowOuterBeamW * 0.5, 0#), _
                      yTop - IIf(v.UpOuterBeamW > 0.5, v.UpOuterBeamW * 0.5, 0#), _
                      "1", "2", "A", "B"
 
     For i = 0 To gxN - 1
-        AddPlanGrid m, True, gx(i).coord, y0 - 700#, yTop + 1250#, gx(i).label, False
+        AddPlanGrid m, True, gx(i).coord, y0 - 700#, yTop + 1320#, gx(i).label, False
     Next i
     For i = 0 To gyN - 1
-        AddPlanGrid m, False, gy(i).coord, x0 - wallT - 1550#, x0 + innerW + wallT + 700#, gy(i).label, True
+        AddPlanGrid m, False, gy(i).coord, x0 - wallL - 1550#, x0 + innerW + wallR + 700#, gy(i).label, True
     Next i
 
-    ' 2. Optional side walls with 45-deg concrete hatch (05-CSA-Hatch)
-    If wallT > 1# Then
-        AddRect m, x0 - wallT, y0, x0, yTop, CSA_LAYER_PLAN, True, ""
-        AddRect m, x0 + innerW, y0, x0 + innerW + wallT, yTop, CSA_LAYER_PLAN, True, ""
+    ' 2. Optional left / right side walls with 45-deg concrete hatch (05-CSA-Hatch)
+    If wallL > 1# Then
+        AddRect m, x0 - wallL, y0, x0, yTop, CSA_LAYER_PLAN, True, ""
+    End If
+    If wallR > 1# Then
+        AddRect m, x0 + innerW, y0, x0 + innerW + wallR, yTop, CSA_LAYER_PLAN, True, ""
     End If
 
     ' 3. Beams DT1..DT4 synchronized 1:1 with Section: DASHED 09-CSA-Beam + ANSI32 hatch (10x, 30% dimmed)
@@ -320,10 +330,12 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
         AddText m, x0 + innerW * 0.5, yTop + lblOffY, 90# * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True
     End If
 
-    ' 4. Stairwell outer outline & well gap box
+    ' 4. Stairwell outer outline & stairwell gap with opening X-cross on 05-CSA-Hatch
     AddRect m, x0, y0, x0 + innerW, yTop, CSA_LAYER_PLAN, False, ""
     If gap > 1# Then
         AddRect m, xF1R, yL1, xF2L, yL2, CSA_LAYER_PLAN, False, ""
+        AddLine m, xF1R, yL1, xF2L, yL2, CSA_LAYER_HATCH
+        AddLine m, xF1R, yL2, xF2L, yL1, CSA_LAYER_HATCH
     End If
 
     ' 5. Flight 1 treads (left, going UP +Y, all solid) + step numbers 1..n1
@@ -335,10 +347,20 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
         End If
     Next i
 
-    ' 6. Flight 2 treads (right, returning -Y) with EXACT double-breakline gap trimming (zero stubs in gap!)
-    cutYL = yL2 - 2.3 * tread
-    cutYR = yL2 - 0.8 * tread
+    ' 6. Flight 2 treads (right, rising from mid-landing to upper floor) with double-breakline gap trim.
+    '    When PlanShowHiddenSteps = True, always draw the dashed upper-flight treads below the breakline
+    '    spanning full flight run (Max(n2, n1)) so the upper flight continuation is clearly visible.
+    If n2 >= 1 And n2 <= 4 Then
+        cutMid = CDbl(n2) + 0.15
+    Else
+        cutMid = 1.8
+    End If
+    cutYL = yL2 - (cutMid + 0.65) * tread
+    cutYR = yL2 - (cutMid - 0.65) * tread
+    If cutYR > yL2 - 0.35 * tread Then cutYR = yL2 - 0.35 * tread
     If cutYL < yL1 + 0.5 * tread Then cutYL = yL1 + 0.5 * tread
+    If cutYL >= cutYR - 0.3 * tread Then cutYL = cutYR - 0.8 * tread
+    If cutYL < yL1 + 0.35 * tread Then cutYL = yL1 + 0.35 * tread
     cutDx = xF2R - xF2L
     cutDy = cutYR - cutYL
     cutLen = Sqr(cutDx * cutDx + cutDy * cutDy)
@@ -347,21 +369,24 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
     yVisL = cutYL + yShift: yVisR = cutYR + yShift ' Upper breakline (visible solid boundary)
     yHidL = cutYL - yShift: yHidR = cutYR - yShift ' Lower breakline (hidden dashed boundary)
 
-    For i = 0 To n2
+    n2Loop = IIf(showHidden And n2 < n1, n1, n2)
+    For i = 0 To n2Loop
         yPos = yL2 - CDbl(i) * tread
         If yPos < yL1 - 1# Then Exit For
 
         ' Visible solid segment (strictly ABOVE upper breakline yVis)
-        If yPos >= yVisR - 0.5 Then
-            AddLine m, xF2L, yPos, xF2R, yPos, CSA_LAYER_PLAN
-        ElseIf yPos > yVisL + 0.5 Then
-            xVisSplit = xF2L + ((yPos - yVisL) / (yVisR - yVisL)) * cutDx
-            If xVisSplit > xF2L + 4# Then
-                AddLine m, xF2L, yPos, xVisSplit, yPos, CSA_LAYER_PLAN
+        If i <= n2 Then
+            If yPos >= yVisR - 0.5 Then
+                AddLine m, xF2L, yPos, xF2R, yPos, CSA_LAYER_PLAN
+            ElseIf yPos > yVisL + 0.5 Then
+                xVisSplit = xF2L + ((yPos - yVisL) / (yVisR - yVisL)) * cutDx
+                If xVisSplit > xF2L + 4# Then
+                    AddLine m, xF2L, yPos, xVisSplit, yPos, CSA_LAYER_PLAN
+                End If
             End If
         End If
 
-        ' Hidden dashed segment (strictly BELOW lower breakline yHid)
+        ' Hidden dashed segment (strictly BELOW lower breakline yHid -> upper flight to next floor)
         If showHidden Then
             If yPos <= yHidL + 0.5 Then
                 AddLine m, xF2L, yPos, xF2R, yPos, CSA_LAYER_PLAN, "DASHED", gridScale
@@ -374,12 +399,12 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
         End If
 
         ' Step number on Flight 2
-        If i < n2 Then
+        If i < n2Loop Then
             stepNo = n1 + i + 1
             yMid = yPos - tread * 0.5
             If yMid >= yL1 Then
                 isAbove = (yMid < cutYL + (150# / wFlight) * cutDy)
-                If (Not isAbove Or showHidden) And ShouldLabelStep(stepNo, stepModeU) Then
+                If ((Not isAbove And i < n2) Or showHidden) And ShouldLabelStep(stepNo, stepModeU) Then
                     AddText m, xF2L + 150#, yMid, 90# * scMult, CStr(stepNo), CSA_LAYER_TEXT, True
                 End If
             End If
@@ -409,55 +434,56 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
     cutX = xF1L + wFlight * 0.65
     AddSectionCut m, cutX, y0 - 380#, cutX, yTop + 380#, stCode, mark, "L", symScale
 
-    ' 10. Auto-tied Plan Dimensions (04-CSA-Dim) with step-count override
+    ' 10. Auto-tied Plan Dimensions (04-CSA-Dim) with shortened top dim legs clear of DT4 beam text
     If v.DrawDimensions Then
-        xDim1 = x0 - wallT - 500#
-        xDim2 = x0 - wallT - 950#
-        yDim1 = yTop + 520#
-        yDim2 = yTop + 950#
+        xDim1 = x0 - wallL - 500#
+        xDim2 = x0 - wallL - 950#
+        yDimOrigin = IIf(v.UpOuterBeamW > 0.5, yTop + lblOffY + 135# * scMult, yTop)
+        yDim1 = yTop + 560#
+        yDim2 = yTop + 980#
         stepOv = "<>\X" & CSA_FormatMTextNum(tread) & " x " & CStr(n1) & " " & CSA_Tr("CAD_STEPS_UNIT")
 
         If gyN >= 1 And Abs(gy(0).coord - y0) > 1# Then
-            AddDimV m, xDim1, gy(0).coord, y0, x0 - wallT, ""
+            AddDimV m, xDim1, gy(0).coord, y0, x0 - wallL, ""
         End If
-        AddDimV m, xDim1, y0, yL1, x0 - wallT, ""
-        AddDimV m, xDim1, yL1, yL2, x0 - wallT, stepOv
-        AddDimV m, xDim1, yL2, yTop, x0 - wallT, ""
+        AddDimV m, xDim1, y0, yL1, x0 - wallL, ""
+        AddDimV m, xDim1, yL1, yL2, x0 - wallL, stepOv
+        AddDimV m, xDim1, yL2, yTop, x0 - wallL, ""
         If gyN >= 2 And Abs(yTop - gy(gyN - 1).coord) > 1# Then
-            AddDimV m, xDim1, yTop, gy(gyN - 1).coord, x0 - wallT, ""
+            AddDimV m, xDim1, yTop, gy(gyN - 1).coord, x0 - wallL, ""
         End If
         If gyN >= 2 Then
             For i = 0 To gyN - 2
-                AddDimV m, xDim2, gy(i).coord, gy(i + 1).coord, x0 - wallT, ""
+                AddDimV m, xDim2, gy(i).coord, gy(i + 1).coord, x0 - wallL, ""
             Next i
         Else
-            AddDimV m, xDim2, y0, yTop, x0 - wallT, ""
+            AddDimV m, xDim2, y0, yTop, x0 - wallL, ""
         End If
 
         If gxN >= 1 And Abs(gx(0).coord - x0) > 1# Then
-            AddDimH m, gx(0).coord, x0, yDim1, yTop, ""
+            AddDimH m, gx(0).coord, x0, yDim1, yDimOrigin, ""
         End If
-        AddDimH m, xF1L, xF1R, yDim1, yTop, ""
-        If gap > 1# Then AddDimH m, xF1R, xF2L, yDim1, yTop, ""
-        AddDimH m, xF2L, xF2R, yDim1, yTop, ""
+        AddDimH m, xF1L, xF1R, yDim1, yDimOrigin, ""
+        If gap > 1# Then AddDimH m, xF1R, xF2L, yDim1, yDimOrigin, ""
+        AddDimH m, xF2L, xF2R, yDim1, yDimOrigin, ""
         If gxN >= 2 And Abs(xF2R - gx(gxN - 1).coord) > 1# Then
-            AddDimH m, xF2R, gx(gxN - 1).coord, yDim1, yTop, ""
+            AddDimH m, xF2R, gx(gxN - 1).coord, yDim1, yDimOrigin, ""
         End If
         If gxN >= 2 Then
             For i = 0 To gxN - 2
-                AddDimH m, gx(i).coord, gx(i + 1).coord, yDim2, yTop, ""
+                AddDimH m, gx(i).coord, gx(i + 1).coord, yDim2, yDimOrigin, ""
             Next i
         Else
-            AddDimH m, x0, x0 + innerW, yDim2, yTop, ""
+            AddDimH m, x0, x0 + innerW, yDim2, yDimOrigin, ""
         End If
     End If
 
     m.titleX = x0 + innerW * 0.5
     m.titleY = y0 - 920#
-    m.stairMinX = x0 - wallT: m.stairMaxX = x0 + innerW + wallT
+    m.stairMinX = x0 - wallL: m.stairMaxX = x0 + innerW + wallR
     m.stairMinY = y0 - 450#: m.stairMaxY = yTop + 450#
-    m.minX = x0 - wallT - 1800#: m.maxX = x0 + innerW + wallT + 700#
-    m.minY = y0 - 1350#: m.maxY = yTop + 1550#
+    m.minX = x0 - wallL - 1800#: m.maxX = x0 + innerW + wallR + 700#
+    m.minY = y0 - 1350#: m.maxY = yTop + 1620#
 End Sub
 
 ' =============================================================================
@@ -468,7 +494,7 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
                                   ByVal scMult As Double, ByVal gridScale As Double, _
                                   ByVal symScale As Double, ByVal beamHatchSc As Double)
     Dim x0 As Double, y0 As Double
-    Dim wFlight As Double, wallT As Double, slabWing As Double
+    Dim wFlight As Double, wallT As Double, wallTop As Double, wallBot As Double, slabWing As Double
     Dim nSteps As Long, tread As Double, l2 As Double, l3 As Double
     Dim xSlabL As Double, xStep0 As Double, xLand0 As Double, xEnd As Double
     Dim cutXB As Double, cutXT As Double, cutDx As Double, cutDy As Double, cutLen As Double, nxCut As Double
@@ -476,20 +502,24 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
     Dim xPos As Double, xMid As Double, yVisSplit As Double, yHidSplit As Double
     Dim i As Long, stepModeU As String, showHidden As Boolean, isAbove As Boolean
     Dim wY As Double, wXEnd As Double, cutY As Double, midY As Double
-    Dim bW As Double, bH As Double
+    Dim bW As Double, bH As Double, wallStartX As Double
     Dim gx() As CSAGridRef, gxN As Long, gy() As CSAGridRef, gyN As Long
     Dim yDim1 As Double, yDim2 As Double, xDim1 As Double, xDim2 As Double, stepOv As String
 
     x0 = v.InsertX: y0 = v.InsertY
     wFlight = IIf(v.FlightWidthMm > 200#, v.FlightWidthMm, IIf(v.Width > 200#, v.Width, 1400#))
     wallT = IIf(v.PlanWallThicknessMm > 0#, v.PlanWallThicknessMm, 0#)
+    wallTop = IIf(v.PlanWallLeft And wallT > 1#, wallT, 0#)
+    wallBot = IIf(v.PlanWallRight And wallT > 1#, wallT, 0#)
     slabWing = 900#
 
-    nSteps = IIf(v.Flight1Risers > 0, v.Flight1Risers, IIf(v.FlightSteps > 0, v.FlightSteps, 12))
-    If v.FlightRunLen > 100# And v.FlightSteps > 0 Then
+    nSteps = IIf(v.Flight1Risers > 0, v.Flight1Risers, IIf(v.LowerSteps + v.FlightSteps > 0, v.LowerSteps + v.FlightSteps, 12))
+    If v.Tread > 50# Then
+        tread = v.Tread
+    ElseIf v.FlightRunLen > 100# And v.FlightSteps > 0 Then
         tread = v.FlightRunLen / CDbl(v.FlightSteps)
     Else
-        tread = IIf(v.Tread > 100#, v.Tread, 280#)
+        tread = 280#
     End If
     l2 = CDbl(nSteps) * tread
     l3 = IIf(v.UpperLandingLen > 0#, v.UpperLandingLen, IIf(v.UpperLanding > 0#, v.UpperLanding, 1500#))
@@ -506,20 +536,23 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
     ResolvePlanGrids gx, gxN, gy, gyN, _
                      xStep0 - IIf(v.LowInnerBeamW > 0.5, v.LowInnerBeamW * 0.5, 0#), _
                      xEnd - IIf(v.UpOuterBeamW > 0.5, v.UpOuterBeamW * 0.5, 0#), _
-                     y0 - wallT * 0.5, y0 + wFlight + wallT * 0.5, _
+                     y0 - wallBot * 0.5, y0 + wFlight + wallTop * 0.5, _
                      "1", "2", "A", "B"
 
     For i = 0 To gxN - 1
-        AddPlanGrid m, True, gx(i).coord, y0 - wallT - 900#, y0 + wFlight + wallT + 1350#, gx(i).label, False
+        AddPlanGrid m, True, gx(i).coord, y0 - wallBot - 900#, y0 + wFlight + wallTop + 1350#, gx(i).label, False
     Next i
     For i = 0 To gyN - 1
         AddPlanGrid m, False, gy(i).coord, xSlabL - 1350#, xEnd + 750#, gy(i).label, True
     Next i
 
-    ' 2. Optional top & bottom side walls with concrete hatch
-    If wallT > 1# Then
-        AddRect m, xStep0 - IIf(v.LowInnerBeamW > 0#, v.LowInnerBeamW, 200#), y0 + wFlight, xEnd, y0 + wFlight + wallT, CSA_LAYER_PLAN, True, ""
-        AddRect m, xStep0 - IIf(v.LowInnerBeamW > 0#, v.LowInnerBeamW, 200#), y0 - wallT, xEnd, y0, CSA_LAYER_PLAN, True, ""
+    ' 2. Optional top (left) & bottom (right) side walls with concrete hatch
+    wallStartX = xStep0 - IIf(v.LowInnerBeamW > 0#, v.LowInnerBeamW, 200#)
+    If wallTop > 1# Then
+        AddRect m, wallStartX, y0 + wFlight, xEnd, y0 + wFlight + wallTop, CSA_LAYER_PLAN, True, ""
+    End If
+    If wallBot > 1# Then
+        AddRect m, wallStartX, y0 - wallBot, xEnd, y0, CSA_LAYER_PLAN, True, ""
     End If
 
     ' 3. Left lower-floor slab wing + vertical zig-zag breakline
@@ -532,26 +565,24 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
     AddLine m, xSlabL + 50#, midY + 18#, xSlabL, midY + 65#, CSA_LAYER_CUT
     AddLine m, xSlabL, midY + 65#, xSlabL, y0 + wFlight + 70#, CSA_LAYER_CUT
 
-    ' 4. Beams DT2, DT3, DT4: DASHED 09-CSA-Beam + ANSI32 hatch (10x, 30% dimmed) + labels clear of hatch
+    ' 4. Beams DT2, DT3, DT4: DASHED 09-CSA-Beam + ANSI32 hatch (10x, 30% dimmed)
+    '    Labels rotated 90 deg (PI_HALF) parallel alongside each vertical beam, clear of hatch.
     bH = IIf(v.LowBeamDownstand > 0#, v.LowBeamDownstand, 400#)
     If v.LowInnerBeamW > 0.5 Then
         bW = v.LowInnerBeamW
         AddRect m, xStep0 - bW, y0, xStep0, y0 + wFlight, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xStep0 - bW * 0.5, y0 - wallT - 260#, 90# * scMult, FormatBeamLabel("DT2", bW, bH), CSA_LAYER_TEXT, True
-        AddLine m, xStep0 - bW * 0.5, y0, xStep0 - bW * 0.5, y0 - wallT - 180#, CSA_LAYER_BEAM
+        AddText m, xStep0 - bW - 85# * scMult, y0 + wFlight * 0.5, 90# * scMult, FormatBeamLabel("DT2", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
     bH = IIf(v.UpBeamDownstand > 0#, v.UpBeamDownstand, 400#)
     If v.UpInnerBeamW > 0.5 Then
         bW = v.UpInnerBeamW
         AddRect m, xLand0, y0, xLand0 + bW, y0 + wFlight, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xLand0 + bW * 0.5, y0 - wallT - 260#, 90# * scMult, FormatBeamLabel("DT3", bW, bH), CSA_LAYER_TEXT, True
-        AddLine m, xLand0 + bW * 0.5, y0, xLand0 + bW * 0.5, y0 - wallT - 180#, CSA_LAYER_BEAM
+        AddText m, xLand0 + bW + 85# * scMult, y0 + wFlight * 0.5, 90# * scMult, FormatBeamLabel("DT3", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
     If v.UpOuterBeamW > 0.5 Then
         bW = v.UpOuterBeamW
         AddRect m, xEnd - bW, y0, xEnd, y0 + wFlight, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xEnd - bW * 0.5, y0 - wallT - 260#, 90# * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True
-        AddLine m, xEnd - bW * 0.5, y0, xEnd - bW * 0.5, y0 - wallT - 180#, CSA_LAYER_BEAM
+        AddText m, xEnd + 95# * scMult, y0 + wFlight * 0.5, 90# * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
 
     ' 5. Flight & upper landing outline + treads with EXACT double-breakline gap trim
@@ -608,9 +639,9 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
     AddFilledArrowHead m, wXEnd, wY, 0#, 155#
 
     ' 7. Native Cao do elevation blocks (1.4x section scale) at exact Section elevations
-    AddPlanLevel m, xSlabL + slabWing * 0.42, y0 + wFlight * 0.5, CSA_FormatElevation(v.BottomElevation), symScale
+    AddPlanLevel m, xSlabL + slabWing * 0.34, y0 + wFlight * 0.5, CSA_FormatElevation(v.BottomElevation), symScale
     If l3 > 200# Then
-        AddPlanLevel m, xLand0 + l3 * 0.55, y0 + wFlight * 0.5, CSA_FormatElevation(v.TopElevation), symScale
+        AddPlanLevel m, xLand0 + l3 * 0.58, y0 + wFlight * 0.5, CSA_FormatElevation(v.TopElevation), symScale
     End If
 
     ' 8. Single dynamic MATCATSAN1 section cut (horizontal along flight, scale = 1.4x)
@@ -619,23 +650,23 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
 
     ' 9. Dimensions tied to CAD grids
     If v.DrawDimensions Then
-        yDim1 = y0 + wFlight + wallT + 500#
-        yDim2 = y0 + wFlight + wallT + 950#
+        yDim1 = y0 + wFlight + wallTop + 500#
+        yDim2 = y0 + wFlight + wallTop + 950#
         xDim1 = xSlabL - 500#
         xDim2 = xSlabL - 950#
         stepOv = "<>\X" & CSA_FormatMTextNum(tread) & " x " & CStr(nSteps) & " " & CSA_Tr("CAD_STEPS_UNIT")
 
         If gxN >= 1 And Abs(gx(0).coord - xStep0) > 1# Then
-            AddDimH m, gx(0).coord, xStep0, yDim1, y0 + wFlight + wallT, ""
+            AddDimH m, gx(0).coord, xStep0, yDim1, y0 + wFlight + wallTop, ""
         End If
-        AddDimH m, xStep0, xLand0, yDim1, y0 + wFlight + wallT, stepOv
-        If l3 > 1# Then AddDimH m, xLand0, xEnd, yDim1, y0 + wFlight + wallT, ""
+        AddDimH m, xStep0, xLand0, yDim1, y0 + wFlight + wallTop, stepOv
+        If l3 > 1# Then AddDimH m, xLand0, xEnd, yDim1, y0 + wFlight + wallTop, ""
         If gxN >= 2 Then
             For i = 0 To gxN - 2
-                AddDimH m, gx(i).coord, gx(i + 1).coord, yDim2, y0 + wFlight + wallT, ""
+                AddDimH m, gx(i).coord, gx(i + 1).coord, yDim2, y0 + wFlight + wallTop, ""
             Next i
         Else
-            AddDimH m, xStep0, xEnd, yDim2, y0 + wFlight + wallT, ""
+            AddDimH m, xStep0, xEnd, yDim2, y0 + wFlight + wallTop, ""
         End If
 
         If gyN >= 1 And Abs(gy(0).coord - y0) > 1# Then
@@ -653,11 +684,11 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
     End If
 
     m.titleX = (xStep0 + xEnd) * 0.5
-    m.titleY = y0 - wallT - 780#
-    m.stairMinX = xSlabL - 100#: m.stairMaxX = xEnd + 100#
-    m.stairMinY = y0 - wallT - 350#: m.stairMaxY = y0 + wFlight + wallT + 350#
+    m.titleY = y0 - wallBot - 780#
+    m.stairMinX = xSlabL - 100#: m.stairMaxX = xEnd + 220#
+    m.stairMinY = y0 - wallBot - 350#: m.stairMaxY = y0 + wFlight + wallTop + 350#
     m.minX = xSlabL - 1650#: m.maxX = xEnd + 750#
-    m.minY = y0 - wallT - 1220#: m.maxY = y0 + wFlight + wallT + 1650#
+    m.minY = y0 - wallBot - 1220#: m.maxY = y0 + wFlight + wallTop + 1650#
 End Sub
 
 ' =============================================================================
@@ -668,7 +699,8 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
                                  ByVal scMult As Double, ByVal gridScale As Double, _
                                  ByVal symScale As Double, ByVal beamHatchSc As Double)
     Dim x0 As Double, y0 As Double
-    Dim wFlight As Double, gap As Double, landW As Double, uLand As Double, wallT As Double
+    Dim wFlight As Double, gap As Double, landW As Double, uLand As Double
+    Dim wallT As Double, wallTop As Double, wallBot As Double
     Dim n1 As Long, n2 As Long, n3 As Long, tread As Double
     Dim run1 As Double, run2 As Double, run3 As Double, maxRun As Double
     Dim xU As Double, xF As Double, xL As Double, xR As Double
@@ -680,12 +712,16 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
     x0 = v.InsertX: y0 = v.InsertY
     wFlight = IIf(v.FlightWidthMm > 200#, v.FlightWidthMm, IIf(v.Width > 200#, v.Width, 1200#))
     wallT = IIf(v.PlanWallThicknessMm > 0#, v.PlanWallThicknessMm, 0#)
-    If v.FlightRunLen > 100# And v.FlightSteps > 0 Then
+    wallTop = IIf(v.PlanWallLeft And wallT > 1#, wallT, 0#)
+    wallBot = IIf(v.PlanWallRight And wallT > 1#, wallT, 0#)
+    If v.Tread > 50# Then
+        tread = v.Tread
+    ElseIf v.FlightRunLen > 100# And v.FlightSteps > 0 Then
         tread = v.FlightRunLen / CDbl(v.FlightSteps)
     Else
-        tread = IIf(v.Tread > 100#, v.Tread, 280#)
+        tread = 280#
     End If
-    n1 = IIf(v.Flight1Risers > 0, v.Flight1Risers, IIf(v.FlightSteps > 0, v.FlightSteps, 8))
+    n1 = IIf(v.Flight1Risers > 0, v.Flight1Risers, IIf(v.LowerSteps + v.FlightSteps > 0, v.LowerSteps + v.FlightSteps, 8))
     n2 = IIf(v.Flight2Risers > 0, v.Flight2Risers, 4)
     n3 = IIf(v.Flight3Risers > 0, v.Flight3Risers, n1)
     run1 = CDbl(n1) * tread: run2 = CDbl(n2) * tread: run3 = CDbl(n3) * tread
@@ -701,31 +737,33 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
     ResolvePlanGrids gx, gxN, gy, gyN, _
                      xU + IIf(v.LowOuterBeamW > 0.5, v.LowOuterBeamW * 0.5, 0#), _
                      xR - IIf(v.UpOuterBeamW > 0.5, v.UpOuterBeamW * 0.5, 0#), _
-                     y0 - wallT * 0.5, yTop + wallT * 0.5, _
+                     y0 - wallBot * 0.5, yTop + wallTop * 0.5, _
                      "1", "2", "A", "B"
     For i = 0 To gxN - 1
-        AddPlanGrid m, True, gx(i).coord, y0 - wallT - 700#, yTop + wallT + 1250#, gx(i).label, False
+        AddPlanGrid m, True, gx(i).coord, y0 - wallBot - 700#, yTop + wallTop + 1250#, gx(i).label, False
     Next i
     For i = 0 To gyN - 1
         AddPlanGrid m, False, gy(i).coord, xU - 1450#, xR + 750#, gy(i).label, True
     Next i
 
-    If wallT > 1# Then
-        AddRect m, xU, y0 - wallT, xR, y0, CSA_LAYER_PLAN, True, ""
-        AddRect m, xU, yTop, xR, yTop + wallT, CSA_LAYER_PLAN, True, ""
+    If wallBot > 1# Then
+        AddRect m, xU, y0 - wallBot, xR, y0, CSA_LAYER_PLAN, True, ""
+    End If
+    If wallTop > 1# Then
+        AddRect m, xU, yTop, xR, yTop + wallTop, CSA_LAYER_PLAN, True, ""
     End If
 
     bH = IIf(v.LowBeamDownstand > 0#, v.LowBeamDownstand, 400#)
     If v.LowOuterBeamW > 0.5 Then
         bW = v.LowOuterBeamW
         AddRect m, xU, y0, xU + bW, yTop, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xU + bW * 0.5, y0 - wallT - 240#, 90# * scMult, FormatBeamLabel("DT1", bW, bH), CSA_LAYER_TEXT, True
+        AddText m, xU - 85# * scMult, y0 + totalH * 0.5, 90# * scMult, FormatBeamLabel("DT1", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
     bH = IIf(v.UpBeamDownstand > 0#, v.UpBeamDownstand, 400#)
     If v.UpOuterBeamW > 0.5 Then
         bW = v.UpOuterBeamW
         AddRect m, xR - bW, y0, xR, yTop, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xR - bW * 0.5, y0 - wallT - 240#, 90# * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True
+        AddText m, xR + 95# * scMult, y0 + totalH * 0.5, 90# * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
 
     If uLand > 0# Then AddRect m, xU, y0, xF, yTop, CSA_LAYER_PLAN, False, ""
@@ -770,8 +808,9 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
         End If
     Next i
 
-    AddLine m, xF, yF2Bot, xL, yF2Bot + gap, CSA_LAYER_GRID
-    AddLine m, xF, yF2Bot + gap, xL, yF2Bot, CSA_LAYER_GRID
+    ' Stairwell opening X-cross on 05-CSA-Hatch
+    AddLine m, xF, yF2Bot, xL, yF2Bot + gap, CSA_LAYER_HATCH
+    AddLine m, xF, yF2Bot + gap, xL, yF2Bot, CSA_LAYER_HATCH
     AddAngledBreakline m, xL, yF2Bot + gap * 0.45, xR, yF2Bot + gap * 0.55, CSA_LAYER_CUT
 
     ' Walking path stops right before breakline on Flight 2 + filled 20-deg arrowhead
@@ -789,15 +828,15 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
 
     If v.DrawDimensions Then
         stepOv = "<>\X" & CSA_FormatMTextNum(tread) & " x " & CStr(n1) & " " & CSA_Tr("CAD_STEPS_UNIT")
-        If uLand > 1# Then AddDimH m, xU, xF, yTop + wallT + 480#, yTop + wallT, ""
-        AddDimH m, xF, xL, yTop + wallT + 480#, yTop + wallT, stepOv
-        AddDimH m, xL, xR, yTop + wallT + 480#, yTop + wallT, ""
+        If uLand > 1# Then AddDimH m, xU, xF, yTop + wallTop + 480#, yTop + wallTop, ""
+        AddDimH m, xF, xL, yTop + wallTop + 480#, yTop + wallTop, stepOv
+        AddDimH m, xL, xR, yTop + wallTop + 480#, yTop + wallTop, ""
         If gxN >= 2 Then
             For i = 0 To gxN - 2
-                AddDimH m, gx(i).coord, gx(i + 1).coord, yTop + wallT + 900#, yTop + wallT, ""
+                AddDimH m, gx(i).coord, gx(i + 1).coord, yTop + wallTop + 900#, yTop + wallTop, ""
             Next i
         Else
-            AddDimH m, xU, xR, yTop + wallT + 900#, yTop + wallT, ""
+            AddDimH m, xU, xR, yTop + wallTop + 900#, yTop + wallTop, ""
         End If
         AddDimV m, xU - 480#, y0, yF2Bot, xU, ""
         If gap > 1# Then AddDimV m, xU - 480#, yF2Bot, yF2Bot + gap, xU, ""
@@ -806,11 +845,199 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
     End If
 
     m.titleX = (xU + xR) * 0.5
-    m.titleY = y0 - wallT - 760#
-    m.stairMinX = xU - 100#: m.stairMaxX = xR + 100#
-    m.stairMinY = y0 - wallT - 300#: m.stairMaxY = yTop + wallT + 300#
+    m.titleY = y0 - wallBot - 760#
+    m.stairMinX = xU - 100#: m.stairMaxX = xR + 220#
+    m.stairMinY = y0 - wallBot - 300#: m.stairMaxY = yTop + wallTop + 300#
     m.minX = xU - 1800#: m.maxX = xR + 800#
-    m.minY = y0 - wallT - 1200#: m.maxY = yTop + wallT + 1650#
+    m.minY = y0 - wallBot - 1200#: m.maxY = yTop + wallTop + 1650#
+End Sub
+
+' =============================================================================
+' 90-DEGREE PLAN ROTATION TRANSFORM (KEEPS STAIR CLIMBING RIGHT OR UP)
+' =============================================================================
+Private Sub RotatePt90(ByVal px As Double, ByVal py As Double, _
+                       ByVal cx As Double, ByVal cy As Double, ByVal isCW As Boolean, _
+                       ByRef outX As Double, ByRef outY As Double)
+    Dim dx As Double, dy As Double
+    dx = px - cx: dy = py - cy
+    If isCW Then
+        outX = cx + dy
+        outY = cy - dx
+    Else
+        outX = cx - dy
+        outY = cy + dx
+    End If
+End Sub
+
+Private Sub RotatePlanModel90(ByRef m As CSAPlanModel, ByVal x0 As Double, ByVal y0 As Double, _
+                              ByVal isCW As Boolean)
+    Dim i As Long, nx1 As Double, ny1 As Double, nx2 As Double, ny2 As Double, nx3 As Double, ny3 As Double
+    Dim minXVal As Double, maxXVal As Double, minYVal As Double, maxYVal As Double
+    Dim shiftX As Double, shiftY As Double, newRot As Double, bubX As Double, bubY As Double
+    Dim rotDelta As Double
+
+    rotDelta = IIf(isCW, -PI_HALF, PI_HALF)
+
+    For i = 0 To m.lineCount - 1
+        RotatePt90 m.lines(i).x1, m.lines(i).y1, x0, y0, isCW, nx1, ny1
+        RotatePt90 m.lines(i).x2, m.lines(i).y2, x0, y0, isCW, nx2, ny2
+        m.lines(i).x1 = nx1: m.lines(i).y1 = ny1
+        m.lines(i).x2 = nx2: m.lines(i).y2 = ny2
+    Next i
+
+    For i = 0 To m.rectCount - 1
+        RotatePt90 m.rects(i).x1, m.rects(i).y1, x0, y0, isCW, nx1, ny1
+        RotatePt90 m.rects(i).x2, m.rects(i).y2, x0, y0, isCW, nx2, ny2
+        m.rects(i).x1 = IIf(nx1 <= nx2, nx1, nx2)
+        m.rects(i).x2 = IIf(nx1 >= nx2, nx1, nx2)
+        m.rects(i).y1 = IIf(ny1 <= ny2, ny1, ny2)
+        m.rects(i).y2 = IIf(ny1 >= ny2, ny1, ny2)
+    Next i
+
+    For i = 0 To m.circleCount - 1
+        RotatePt90 m.circles(i).cx, m.circles(i).cy, x0, y0, isCW, nx1, ny1
+        m.circles(i).cx = nx1: m.circles(i).cy = ny1
+    Next i
+
+    For i = 0 To m.arrowCount - 1
+        RotatePt90 m.arrows(i).tipX, m.arrows(i).tipY, x0, y0, isCW, nx1, ny1
+        RotatePt90 m.arrows(i).p1X, m.arrows(i).p1Y, x0, y0, isCW, nx2, ny2
+        RotatePt90 m.arrows(i).p2X, m.arrows(i).p2Y, x0, y0, isCW, nx3, ny3
+        m.arrows(i).tipX = nx1: m.arrows(i).tipY = ny1
+        m.arrows(i).p1X = nx2: m.arrows(i).p1Y = ny2
+        m.arrows(i).p2X = nx3: m.arrows(i).p2Y = ny3
+    Next i
+
+    For i = 0 To m.levelCount - 1
+        RotatePt90 m.levels(i).x, m.levels(i).y, x0, y0, isCW, nx1, ny1
+        m.levels(i).x = nx1: m.levels(i).y = ny1
+    Next i
+
+    For i = 0 To m.textCount - 1
+        RotatePt90 m.texts(i).x, m.texts(i).y, x0, y0, isCW, nx1, ny1
+        m.texts(i).x = nx1: m.texts(i).y = ny1
+        If Len(Trim$(m.texts(i).caption)) <= 3 Then
+            m.texts(i).rotationRad = 0#
+        Else
+            newRot = m.texts(i).rotationRad + rotDelta
+            Do While newRot > PI_HALF + 0.01
+                newRot = newRot - PI_VAL
+            Loop
+            Do While newRot <= -PI_HALF + 0.01
+                newRot = newRot + PI_VAL
+            Loop
+            If Abs(newRot) < 0.01 Then newRot = 0#
+            m.texts(i).rotationRad = newRot
+        End If
+    Next i
+
+    For i = 0 To m.dimCount - 1
+        RotatePt90 m.dims(i).x1, m.dims(i).y1, x0, y0, isCW, nx1, ny1
+        RotatePt90 m.dims(i).x2, m.dims(i).y2, x0, y0, isCW, nx2, ny2
+        RotatePt90 m.dims(i).locX, m.dims(i).locY, x0, y0, isCW, nx3, ny3
+        m.dims(i).x1 = nx1: m.dims(i).y1 = ny1
+        m.dims(i).x2 = nx2: m.dims(i).y2 = ny2
+        m.dims(i).locX = nx3: m.dims(i).locY = ny3
+        m.dims(i).angleRad = IIf(Abs(m.dims(i).angleRad) < 0.1, PI_HALF, 0#)
+    Next i
+
+    For i = 0 To m.gridCount - 1
+        If m.grids(i).isVertical Then
+            RotatePt90 m.grids(i).coord, m.grids(i).spanStart, x0, y0, isCW, nx1, ny1
+            RotatePt90 m.grids(i).coord, m.grids(i).spanEnd, x0, y0, isCW, nx2, ny2
+            bubX = IIf(m.grids(i).bubbleAtStart, nx1, nx2)
+            m.grids(i).isVertical = False
+            m.grids(i).coord = ny1
+            m.grids(i).spanStart = IIf(nx1 <= nx2, nx1, nx2)
+            m.grids(i).spanEnd = IIf(nx1 >= nx2, nx1, nx2)
+            m.grids(i).bubbleAtStart = (Abs(bubX - m.grids(i).spanStart) < Abs(bubX - m.grids(i).spanEnd))
+        Else
+            RotatePt90 m.grids(i).spanStart, m.grids(i).coord, x0, y0, isCW, nx1, ny1
+            RotatePt90 m.grids(i).spanEnd, m.grids(i).coord, x0, y0, isCW, nx2, ny2
+            bubY = IIf(m.grids(i).bubbleAtStart, ny1, ny2)
+            m.grids(i).isVertical = True
+            m.grids(i).coord = nx1
+            m.grids(i).spanStart = IIf(ny1 <= ny2, ny1, ny2)
+            m.grids(i).spanEnd = IIf(ny1 >= ny2, ny1, ny2)
+            m.grids(i).bubbleAtStart = (Abs(bubY - m.grids(i).spanStart) < Abs(bubY - m.grids(i).spanEnd))
+        End If
+    Next i
+
+    For i = 0 To m.cutSymCount - 1
+        RotatePt90 m.cutSyms(i).x, m.cutSyms(i).y, x0, y0, isCW, nx1, ny1
+        RotatePt90 m.cutSyms(i).x2, m.cutSyms(i).y2, x0, y0, isCW, nx2, ny2
+        m.cutSyms(i).x = nx1: m.cutSyms(i).y = ny1
+        m.cutSyms(i).x2 = nx2: m.cutSyms(i).y2 = ny2
+        m.cutSyms(i).lookDir = IIf(Abs(ny2 - ny1) >= Abs(nx2 - nx1), "L", "U")
+    Next i
+
+    ' Transform bounds and anchor rotated stair bottom-left neatly near (x0, y0)
+    RotatePt90 m.stairMinX, m.stairMinY, x0, y0, isCW, nx1, ny1
+    RotatePt90 m.stairMaxX, m.stairMaxY, x0, y0, isCW, nx2, ny2
+    minXVal = IIf(nx1 <= nx2, nx1, nx2): maxXVal = IIf(nx1 >= nx2, nx1, nx2)
+    minYVal = IIf(ny1 <= ny2, ny1, ny2): maxYVal = IIf(ny1 >= ny2, ny1, ny2)
+    shiftX = x0 - minXVal
+    shiftY = y0 - minYVal
+
+    m.stairMinX = minXVal + shiftX: m.stairMaxX = maxXVal + shiftX
+    m.stairMinY = minYVal + shiftY: m.stairMaxY = maxYVal + shiftY
+
+    RotatePt90 m.minX, m.minY, x0, y0, isCW, nx1, ny1
+    RotatePt90 m.maxX, m.maxY, x0, y0, isCW, nx2, ny2
+    m.minX = IIf(nx1 <= nx2, nx1, nx2) + shiftX
+    m.maxX = IIf(nx1 >= nx2, nx1, nx2) + shiftX
+    m.minY = IIf(ny1 <= ny2, ny1, ny2) + shiftY
+    m.maxY = IIf(ny1 >= ny2, ny1, ny2) + shiftY
+
+    If Abs(shiftX) > 0.01 Or Abs(shiftY) > 0.01 Then
+        For i = 0 To m.lineCount - 1
+            m.lines(i).x1 = m.lines(i).x1 + shiftX: m.lines(i).y1 = m.lines(i).y1 + shiftY
+            m.lines(i).x2 = m.lines(i).x2 + shiftX: m.lines(i).y2 = m.lines(i).y2 + shiftY
+        Next i
+        For i = 0 To m.rectCount - 1
+            m.rects(i).x1 = m.rects(i).x1 + shiftX: m.rects(i).y1 = m.rects(i).y1 + shiftY
+            m.rects(i).x2 = m.rects(i).x2 + shiftX: m.rects(i).y2 = m.rects(i).y2 + shiftY
+        Next i
+        For i = 0 To m.circleCount - 1
+            m.circles(i).cx = m.circles(i).cx + shiftX: m.circles(i).cy = m.circles(i).cy + shiftY
+        Next i
+        For i = 0 To m.arrowCount - 1
+            m.arrows(i).tipX = m.arrows(i).tipX + shiftX: m.arrows(i).tipY = m.arrows(i).tipY + shiftY
+            m.arrows(i).p1X = m.arrows(i).p1X + shiftX: m.arrows(i).p1Y = m.arrows(i).p1Y + shiftY
+            m.arrows(i).p2X = m.arrows(i).p2X + shiftX: m.arrows(i).p2Y = m.arrows(i).p2Y + shiftY
+        Next i
+        For i = 0 To m.levelCount - 1
+            m.levels(i).x = m.levels(i).x + shiftX: m.levels(i).y = m.levels(i).y + shiftY
+        Next i
+        For i = 0 To m.textCount - 1
+            m.texts(i).x = m.texts(i).x + shiftX: m.texts(i).y = m.texts(i).y + shiftY
+        Next i
+        For i = 0 To m.dimCount - 1
+            m.dims(i).x1 = m.dims(i).x1 + shiftX: m.dims(i).y1 = m.dims(i).y1 + shiftY
+            m.dims(i).x2 = m.dims(i).x2 + shiftX: m.dims(i).y2 = m.dims(i).y2 + shiftY
+            m.dims(i).locX = m.dims(i).locX + shiftX: m.dims(i).locY = m.dims(i).locY + shiftY
+        Next i
+        For i = 0 To m.gridCount - 1
+            If m.grids(i).isVertical Then
+                m.grids(i).coord = m.grids(i).coord + shiftX
+                m.grids(i).spanStart = m.grids(i).spanStart + shiftY
+                m.grids(i).spanEnd = m.grids(i).spanEnd + shiftY
+            Else
+                m.grids(i).coord = m.grids(i).coord + shiftY
+                m.grids(i).spanStart = m.grids(i).spanStart + shiftX
+                m.grids(i).spanEnd = m.grids(i).spanEnd + shiftX
+            End If
+        Next i
+        For i = 0 To m.cutSymCount - 1
+            m.cutSyms(i).x = m.cutSyms(i).x + shiftX: m.cutSyms(i).y = m.cutSyms(i).y + shiftY
+            m.cutSyms(i).x2 = m.cutSyms(i).x2 + shiftX: m.cutSyms(i).y2 = m.cutSyms(i).y2 + shiftY
+        Next i
+    End If
+
+    ' Keep title centered upright below rotated plan
+    m.titleX = (m.stairMinX + m.stairMaxX) * 0.5
+    m.titleY = m.minY - 120#
+    m.minY = m.titleY - 450#
 End Sub
 
 ' =============================================================================

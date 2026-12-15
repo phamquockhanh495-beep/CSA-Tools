@@ -172,7 +172,10 @@ Private txtWellGap As MSForms.TextBox
 Private WithEvents cboDirection As MSForms.ComboBox
 Private WithEvents cboPlanStepNum As MSForms.ComboBox
 Private txtPlanWallThk As MSForms.TextBox
+Private WithEvents chkPlanWallLeft As MSForms.CheckBox
+Private WithEvents chkPlanWallRight As MSForms.CheckBox
 Private WithEvents chkPlanHiddenSteps As MSForms.CheckBox
+Private WithEvents chkPlanRotate90 As MSForms.CheckBox
 Private WithEvents chkPlanPickGrids As MSForms.CheckBox
 
 ' Live Preview & status controls
@@ -507,7 +510,11 @@ Private Sub BuildLayout()
     rowY = rowY + rowStep
     Set txtPlanWallThk = AddLabeledText(pageDisp, "Side Wall Thick (mm):", "txtPlanWallThk", rowY, 172, 76, "plan", lblPlanWallThk)
     rowY = rowY + rowStep + 2
-    Set chkPlanHiddenSteps = AddCheck(pageDisp, "chkPlanHiddenSteps", "Dashed hidden steps", 6, rowY, 324)
+    Set chkPlanWallLeft = AddCheck(pageDisp, "chkPlanWallLeft", "Left side wall", 6, rowY, 160)
+    Set chkPlanWallRight = AddCheck(pageDisp, "chkPlanWallRight", "Right side wall", 170, rowY, 162)
+    rowY = rowY + 17
+    Set chkPlanHiddenSteps = AddCheck(pageDisp, "chkPlanHiddenSteps", "Dashed hidden steps", 6, rowY, 160)
+    Set chkPlanRotate90 = AddCheck(pageDisp, "chkPlanRotate90", "Rotate plan 90 deg", 170, rowY, 162)
     rowY = rowY + 17
     Set chkPlanPickGrids = AddCheck(pageDisp, "chkPlanPickGrids", "Pick CAD grid axes (Plan & Section)", 6, rowY, 324)
 
@@ -667,7 +674,10 @@ Private Sub ApplyLanguage()
     lblPlanGapDir.Caption = CSA_Tr("PLAN_GAP_DIR")
     lblPlanStepNum.Caption = CSA_Tr("PLAN_STEP_NUM")
     lblPlanWallThk.Caption = CSA_Tr("PLAN_WALL_THK")
+    chkPlanWallLeft.Caption = CSA_Tr("OPT_WALL_LEFT")
+    chkPlanWallRight.Caption = CSA_Tr("OPT_WALL_RIGHT")
     chkPlanHiddenSteps.Caption = CSA_Tr("OPT_PLAN_HIDDEN")
+    chkPlanRotate90.Caption = CSA_Tr("OPT_PLAN_ROT90")
     chkPlanPickGrids.Caption = CSA_Tr("OPT_PLAN_GRID_PICK")
 
     prevPlanStepIdx = cboPlanStepNum.ListIndex
@@ -1109,7 +1119,10 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.PlanStepNumMode = IndexToPlanStepMode(cboPlanStepNum.ListIndex)
     v.PlanWallThicknessMm = ParseUiDouble(CStr(txtPlanWallThk.Value))
     If v.PlanWallThicknessMm < 0# Then v.PlanWallThicknessMm = 0#
+    v.PlanWallLeft = CBool(chkPlanWallLeft.Value)
+    v.PlanWallRight = CBool(chkPlanWallRight.Value)
     v.PlanShowHiddenSteps = CBool(chkPlanHiddenSteps.Value)
+    v.PlanRotate90 = CBool(chkPlanRotate90.Value)
     v.PlanCutBothEnds = False
     v.PlanPickGridAxes = CBool(chkPlanPickGrids.Value)
 
@@ -1231,7 +1244,10 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     SelectComboValue cboDirection, v.StartDirection
     cboPlanStepNum.ListIndex = PlanStepModeToIndex(v.PlanStepNumMode)
     txtPlanWallThk.Value = FormatTrim(v.PlanWallThicknessMm)
+    chkPlanWallLeft.Value = v.PlanWallLeft
+    chkPlanWallRight.Value = v.PlanWallRight
     chkPlanHiddenSteps.Value = v.PlanShowHiddenSteps
+    chkPlanRotate90.Value = v.PlanRotate90
     chkPlanPickGrids.Value = v.PlanPickGridAxes
 
     ' Master options
@@ -1623,7 +1639,25 @@ Private Sub cboPlanStepNum_Change()
     RefreshPreview
 End Sub
 
+Private Sub chkPlanWallLeft_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "PLAN"
+    RefreshPreview
+End Sub
+
+Private Sub chkPlanWallRight_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "PLAN"
+    RefreshPreview
+End Sub
+
 Private Sub chkPlanHiddenSteps_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "PLAN"
+    RefreshPreview
+End Sub
+
+Private Sub chkPlanRotate90_Click()
     If mUpdating Then Exit Sub
     EnsurePreviewTabFor "PLAN"
     RefreshPreview

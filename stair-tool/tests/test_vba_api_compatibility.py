@@ -582,7 +582,7 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'PlanShowHiddenSteps As Boolean', 'PlanPickGridAxes As Boolean',
                     'PlanWallThicknessMm As Double', 'DrawSectionGrids As Boolean',
                     'HideSectionBeamDims As Boolean',
-                    'v.Flight1Risers = v.FlightSteps', 'v.Flight2Risers = v.FlightSteps',
+                    'v.Flight1Risers = v.LowerSteps + v.FlightSteps', 'v.Flight2Risers = v.Flight1Risers',
                     'Public Sub CSA_SaveUserSettings(', 'Public Function CSA_LoadUserSettings('):
             self.assertIn(sym, types_src)
 
@@ -619,7 +619,7 @@ class VbaApiCompatibilityTests(unittest.TestCase):
         for sym in ('Private Sub DrawSecGrid(', 'CSA_BLOCK_GRID_BUBBLE',
                     'Array("TRUC")', 'att.Height = attH',
                     'CSA_BEAM_DOT_BLOCK_SCALE', 'rTie = 18#',
-                    'mtxt.Height = 125# * (CSA_ParseScaleDenom(bd.scaleText) / 25#)',
+                    'mtxt.Height = 125# * scMult',
                     'CSA_BuildTitleScaleMText(titleLine',
                     'CSA_BuildTitleScaleMText(titleStr'):
             self.assertIn(sym, sdraw)
@@ -636,6 +636,58 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'CSA_SaveUserSettings'):
             self.assertIn(sym, ctrl)
         self.assertNotIn('chkPlanBothCut', ctrl)
+
+    def test_plan_single_flight_validation_rotate90_walls_matcat_and_beam_align(self):
+        # 1. Plan validation checks Flight 1 only (Flight 2/3 are display-only)
+        geom = (VBA / 'modCSAStairGeometry.bas').read_text()
+        self.assertIn('totalRisers = v.Flight1Risers', geom)
+        self.assertNotIn('totalRisers = v.Flight1Risers + v.Flight2Risers', geom)
+
+        types_src = (VBA / 'modCSAStairTypes.bas').read_text()
+        for sym in ('PlanWallLeft As Boolean', 'PlanWallRight As Boolean', 'PlanRotate90 As Boolean',
+                    'SaveSetting APP_KEY, SEC_KEY, "PlanWallLeft"',
+                    'SaveSetting APP_KEY, SEC_KEY, "PlanWallRight"',
+                    'SaveSetting APP_KEY, SEC_KEY, "PlanRotate90"'):
+            self.assertIn(sym, types_src)
+
+        # 2-4, 6 & images 4/5/8: hidden steps continuation, Rotate 90, 05-CSA-Hatch X, left/right walls, dim legs, 1F 90-deg beam labels
+        pgeom = (VBA / 'modCSAStairPlanGeom.bas').read_text()
+        for sym in ('RotatePlanModel90', 'RotatePt90',
+                    'wallL = IIf(v.PlanWallLeft', 'wallR = IIf(v.PlanWallRight',
+                    'AddLine m, xF1R, yL1, xF2L, yL2, CSA_LAYER_HATCH',
+                    'AddLine m, xF1R, yL2, xF2L, yL1, CSA_LAYER_HATCH',
+                    'n2Loop = IIf(showHidden And n2 < n1, n1, n2)',
+                    'yDimOrigin = IIf(v.UpOuterBeamW > 0.5',
+                    'FormatBeamLabel("DT2", bW, bH), CSA_LAYER_TEXT, True, PI_HALF',
+                    'FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True, PI_HALF'):
+            self.assertIn(sym, pgeom)
+
+        # 5: MATCATSAN1 exact Angle + Distance dynamic properties (never Position X/Y) + 87.5mm att height on A & S-111/S-1111
+        pdraw = (VBA / 'modCSAStairPlanDraw.bas').read_text()
+        for sym in ('isSecAlongY = ((v.StairType = CSA_TYPE_TWO_FLIGHT) Xor v.PlanRotate90)',
+                    'propNameU = "ANGLE" Or propNameU = "ANGLE1"',
+                    'propNameU = "DISTANCE" Or propNameU = "DISTANCE1"',
+                    'tagU = "S-1111"',
+                    'attH = CSA_GRID_TEXT_PAPER_MM * IIf(scaleDenom > 0#, scaleDenom, 25#)'):
+            self.assertIn(sym, pdraw)
+
+        # Images 9 & 10: DT1..DT4 beam dim extension lines touch beam + bubbles (1, 5, 2) vertically aligned
+        sdraw = (VBA / 'modCSAStairSectionDraw.bas').read_text()
+        for sym in ('ByVal targetBubbleCx As Double',
+                    'shX = targetBubbleCx - origCx',
+                    'DrawBeamDetailNote = targetBubbleCx - rad',
+                    'dObj.ExtLine1Suppress = False',
+                    'dObj.ExtLine2Suppress = False',
+                    'dObj.ExtensionLineOffset = 0#'):
+            self.assertIn(sym, sdraw)
+
+        # UI controls & bilingual keys
+        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
+        for sym in ('chkPlanWallLeft', 'chkPlanWallRight', 'chkPlanRotate90',
+                    'CSA_Tr("OPT_WALL_LEFT")', 'CSA_Tr("OPT_WALL_RIGHT")', 'CSA_Tr("OPT_PLAN_ROT90")',
+                    'Private Sub chkPlanWallLeft_Click()', 'Private Sub chkPlanWallRight_Click()',
+                    'Private Sub chkPlanRotate90_Click()'):
+            self.assertIn(sym, ctrl)
 
 
 if __name__ == '__main__':

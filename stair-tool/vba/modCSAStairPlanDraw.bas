@@ -22,7 +22,7 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
     Dim hasDimStyle As Boolean, arialStyle As String, dimStyleUse As String
     Dim dashedLt As String, centerLt As String, gridLtScale As Double
     Dim gx() As CSAGridRef, gxN As Long, gy() As CSAGridRef, gyN As Long
-    Dim secRefs() As CSAGridRef, usedPickedGrids As Boolean
+    Dim secRefs() As CSAGridRef, usedPickedGrids As Boolean, isSecAlongY As Boolean
     Dim pMinX As Double, pMinY As Double, pMaxX As Double, pMaxY As Double
     Dim undoStarted As Boolean, errNum As Long, errText As String, item As Variant
 
@@ -39,7 +39,8 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
         If PickPlanGridAxesFromCad(doc, gx, gxN, gy, gyN) Then
             CSA_SetPlanPickedGrids gx, gxN, gy, gyN
             usedPickedGrids = True
-            If v.StairType = CSA_TYPE_TWO_FLIGHT Then
+            isSecAlongY = ((v.StairType = CSA_TYPE_TWO_FLIGHT) Xor v.PlanRotate90)
+            If isSecAlongY Then
                 If gyN >= 2 Then
                     ReDim secRefs(0 To gyN - 1)
                     For i = 0 To gyN - 1
@@ -125,10 +126,10 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
         DrawPlanLevelEntity space, m.levels(i), targetLayer, isPreview, hasCaoDo, arialStyle, created
     Next i
 
-    ' 5. Dynamic MATCATSAN1 section cut block @ 1.4x scale (att A = StairName, S-111 = Mark)
+    ' 5. Dynamic MATCATSAN1 section cut block @ 1.4x scale (att A = StairName, S-111 = Mark, height = 87.5mm @ 1/25)
     For i = 0 To m.cutSymCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.cutSyms(i).layerName)
-        DrawCutSymbolEntity space, m.cutSyms(i), targetLayer, isPreview, hasMatCat, centerLt, arialStyle, created
+        DrawCutSymbolEntity space, m.cutSyms(i), targetLayer, isPreview, hasMatCat, m.scaleDenom, centerLt, arialStyle, created
     Next i
 
     ' 6. Texts (step numbers, DT1..DT4 beam labels above hatch) + Underlined Title with RED scale text
@@ -665,35 +666,45 @@ End Sub
 
 Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSym, _
                                 ByVal layerName As String, ByVal isPreview As Boolean, _
-                                ByVal hasMatCat As Boolean, ByVal centerLt As String, _
-                                ByVal arialStyle As String, ByVal created As Collection)
-    ' MATCATSAN1 is a complete dynamic section-cut block (circle head + vertical shaft + arrow tip):
-    ' - Vertical cut (2-flight): Rotation = 0 (shaft points straight UP +Y from bottom head to top arrow)
-    ' - Horizontal cut (1/3-flight): Rotation = -PI/2 (shaft points RIGHT +X from left head to right arrow)
+                                ByVal hasMatCat As Boolean, ByVal scaleDenom As Double, _
+                                ByVal centerLt As String, ByVal arialStyle As String, _
+                                ByVal created As Collection)
+    ' MATCATSAN1 dynamic section-cut block (verified from Properties):
+    ' - Native Angle = 0: shaft points horizontally RIGHT (+X), look-arrow points UP (+Y), text horizontal
+    ' - Dynamic Angle = +PI/2 (+90 deg): shaft points vertically UP (+Y), look-arrow points LEFT (-X), text stays upright
+    ' - Dynamic Distance: local shaft length -> world length = Distance * blkScale (NEVER overwrite Position X / Position Y!)
     ' - Scale = (scaleDenom / 100) * 1.4 (0.35 @ 1/25, 0.70 @ 1/50)
-    ' - Attributes: A = StairName (e.g. ST01), S-111 = SectionMark (e.g. 1-1)
-    Dim isVertCut As Boolean, cutLenWorld As Double, rotRad As Double, ux As Double, uy As Double
+    ' - Attributes: A = StairName (e.g. ST01), S-111 / S-1111 = SectionMark (e.g. 1-1), Height = 3.5 * scaleDenom (87.5 mm @ 1/25)
+    Dim dx As Double, dy As Double, isVertCut As Boolean, cutLenWorld As Double
+    Dim cutAngleRad As Double, ux As Double, uy As Double, attH As Double
     Dim blkObj As Object, props As Variant, p As Variant, propNameU As String
-    Dim lo As Variant, hi As Variant, actualSpan As Double, curVal As Double, shiftX As Double, shiftY As Double
+    Dim setDynAngle As Boolean, setDynDist As Boolean, targetDist As Double
+    Dim lo As Variant, hi As Variant, midX As Double, midY As Double, boxMidX As Double, boxMidY As Double
+    Dim shiftX As Double, shiftY As Double
     Dim attrs As Variant, att As Variant, tagU As String, matchedAny As Boolean
     Dim r As Double, scMult As Double, perpX As Double, perpY As Double, hookLen As Double
     Dim ln As Object, circ As Object, tri(0 To 5) As Double, pl As Object, txt As Object
 
-    cutLenWorld = Sqr((sym.x2 - sym.x) ^ 2 + (sym.y2 - sym.y) ^ 2)
-    isVertCut = (Abs(sym.y2 - sym.y) >= Abs(sym.x2 - sym.x))
+    dx = sym.x2 - sym.x
+    dy = sym.y2 - sym.y
+    cutLenWorld = Sqr(dx * dx + dy * dy)
+    isVertCut = (Abs(dy) >= Abs(dx))
     If isVertCut Then
-        rotRad = 0#
-        ux = -1#: uy = 0#
+        cutAngleRad = IIf(dy >= 0#, PI_HALF, -PI_HALF)
+        ux = IIf(dy >= 0#, -1#, 1#): uy = 0#
     Else
-        rotRad = -PI_HALF
-        ux = 0#: uy = 1#
+        cutAngleRad = IIf(dx >= 0#, 0#, PI_VAL)
+        ux = 0#: uy = IIf(dx >= 0#, 1#, -1#)
     End If
+    attH = CSA_GRID_TEXT_PAPER_MM * IIf(scaleDenom > 0#, scaleDenom, 25#) ' 87.5 mm @ 1/25
 
     If hasMatCat And Not isPreview Then
         On Error GoTo FallbackVector
+        ' Insert with Rotation = 0 so attributes remain horizontal; orient shaft via dynamic Angle
         Set blkObj = space.InsertBlock(CSA_Point3D(sym.x, sym.y, 0#), CSA_BLOCK_MATCAT, _
-                                       sym.blkScale, sym.blkScale, sym.blkScale, rotRad)
-        ' Stretch dynamic block shaft to match exact cutLenWorld (self-calibrated via GetBoundingBox)
+                                       sym.blkScale, sym.blkScale, sym.blkScale, 0#)
+        setDynAngle = False
+        setDynDist = False
         On Error Resume Next
         If blkObj.IsDynamicBlock Then
             props = blkObj.GetDynamicBlockProperties
@@ -701,51 +712,45 @@ Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSy
                 For Each p In props
                     If Not p.ReadOnly Then
                         propNameU = UCase$(Trim$(CStr(p.PropertyName)))
-                        If InStr(1, propNameU, "ORIGIN") = 0 And InStr(1, propNameU, "VISIB") = 0 And _
-                           InStr(1, propNameU, "FLIP") = 0 And InStr(1, propNameU, "ANGLE") = 0 And _
-                           InStr(1, propNameU, "ROT") = 0 Then
-                            If VarType(p.Value) = vbDouble Or VarType(p.Value) = vbSingle Or _
-                               VarType(p.Value) = vbLong Or VarType(p.Value) = vbInteger Then
-                                If CDbl(p.Value) > 10# Or InStr(1, propNameU, "DIST") > 0 Or InStr(1, propNameU, "LEN") > 0 Then
-                                    curVal = cutLenWorld / IIf(sym.blkScale > 0.01, sym.blkScale, 0.35)
-                                    p.Value = curVal
-                                    blkObj.Update
-                                    Err.Clear
-                                    blkObj.GetBoundingBox lo, hi
-                                    If Err.Number = 0 And IsArray(lo) And IsArray(hi) Then
-                                        actualSpan = IIf(isVertCut, CDbl(hi(1)) - CDbl(lo(1)), CDbl(hi(0)) - CDbl(lo(0)))
-                                        If actualSpan > 50# And Abs(actualSpan - cutLenWorld) > 150# Then
-                                            p.Value = curVal * (cutLenWorld / actualSpan)
-                                            blkObj.Update
-                                        End If
-                                    End If
-                                    Exit For
-                                End If
-                            End If
+                        If propNameU = "ANGLE" Or propNameU = "ANGLE1" Then
+                            p.Value = cutAngleRad
+                            If Err.Number = 0 Then setDynAngle = True
+                            Err.Clear
+                        ElseIf propNameU = "DISTANCE" Or propNameU = "DISTANCE1" Then
+                            targetDist = cutLenWorld / IIf(sym.blkScale > 0.01, sym.blkScale, 0.35)
+                            p.Value = targetDist
+                            If Err.Number = 0 Then setDynDist = True
+                            Err.Clear
                         End If
                     End If
                 Next p
             End If
         End If
-        ' Re-align block neatly onto (sym.x, sym.y) .. (sym.x2, sym.y2) so it never drifts away from stair
+        If Not setDynAngle Then
+            blkObj.Rotation = cutAngleRad
+            Err.Clear
+        End If
+        blkObj.Update
+
+        ' Safety guard: only shift if a custom DWG's block origin drifts > 350 mm off the cut midpoint
         Err.Clear
         blkObj.GetBoundingBox lo, hi
         If Err.Number = 0 And IsArray(lo) And IsArray(hi) Then
-            If isVertCut Then
-                shiftX = sym.x - (CDbl(lo(0)) + CDbl(hi(0))) * 0.5
-                shiftY = sym.y - CDbl(lo(1))
-            Else
-                shiftX = sym.x - CDbl(lo(0))
-                shiftY = sym.y - (CDbl(lo(1)) + CDbl(hi(1))) * 0.5
-            End If
-            If Abs(shiftX) > 200# Or Abs(shiftY) > 200# Then
+            midX = (sym.x + sym.x2) * 0.5
+            midY = (sym.y + sym.y2) * 0.5
+            boxMidX = (CDbl(lo(0)) + CDbl(hi(0))) * 0.5
+            boxMidY = (CDbl(lo(1)) + CDbl(hi(1))) * 0.5
+            shiftX = midX - boxMidX
+            shiftY = midY - boxMidY
+            If Abs(shiftX) > 350# Or Abs(shiftY) > 350# Then
                 blkObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(shiftX, shiftY, 0#)
+                blkObj.Update
             End If
         End If
         Err.Clear
         On Error GoTo FallbackVector
 
-        ' Populate exact attributes: A = StairName (ST01), S-111 = SectionMark (1-1)
+        ' Populate attributes A = StairName (ST01), S-111 / S-1111 = SectionMark (1-1) at Height = 87.5 mm (@ 1/25)
         If blkObj.HasAttributes Then
             attrs = blkObj.GetAttributes
             matchedAny = False
@@ -753,10 +758,12 @@ Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSy
                 tagU = UCase$(Trim$(CStr(att.TagString)))
                 If tagU = "A" Then
                     att.TextString = sym.stairName
+                    att.Height = attH
                     att.Update
                     matchedAny = True
-                ElseIf tagU = "S-111" Or tagU = "S111" Or tagU = "SH" Or tagU = "MC" Or tagU = "TEN" Then
+                ElseIf tagU = "S-111" Or tagU = "S-1111" Or tagU = "S111" Or tagU = "SH" Or tagU = "MC" Or tagU = "TEN" Then
                     att.TextString = sym.mark
+                    att.Height = attH
                     att.Update
                     matchedAny = True
                 End If
@@ -764,6 +771,7 @@ Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSy
             If Not matchedAny And IsArray(attrs) Then
                 If UBound(attrs) >= LBound(attrs) Then
                     attrs(LBound(attrs)).TextString = sym.mark
+                    attrs(LBound(attrs)).Height = attH
                     attrs(LBound(attrs)).Update
                 End If
             End If
