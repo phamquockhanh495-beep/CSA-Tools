@@ -105,6 +105,8 @@ Public Type CSAStairInput
     FlightBotBar As String
     FlightTopBar As String
     DistBar As String
+    NeckLongBar As String         ' Lower neck longitudinal bars (e.g. "4d8", "4d10", "10")
+    NeckTieBar As String          ' Lower neck stirrup bar (e.g. "8a200")
     RebarLayers As Long           ' 1 or 2
     AnchorFactor As Double        ' x d (e.g. 30 for 30d)
     StartBarMark As Long
@@ -117,8 +119,9 @@ Public Type CSAStairInput
     LowerJointMode As String      ' "Crossed" (alternate across beam/slab) or "BeamDrop"
     UpperJointMode As String      ' "Auto", "Flush", or "BeamDrop"
     DrawEndHooks As Boolean       ' True = 30 deg / 2d hooks; False = clean straight ends
-    DrawNeckStirrups As Boolean   ' True = R4 rounded neck stirrup + 4d8 when beam-free lower neck > 100
+    DrawNeckStirrups As Boolean   ' True = R4 rounded neck stirrup + 4 corner bars when beam-free lower neck > 100
     FitAnchorToBeam As Boolean    ' True = fit anchor to concrete/beam (>= 50 mm above soffit / below top)
+    DrawBeamSections As Boolean   ' True = draw DT1..DT4 beam cross-section details beside stair section
     StepDrawMode As String        ' "NONE", "RC" (21-CSA-BD), or "BRICK" (05-CSA-Hatch, AR-B88)
     HatchScale As Double          ' Pattern scale for AR-CONC / AR-B88 hatches (default = scale / 2)
 End Type
@@ -260,6 +263,8 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.FlightBotBar = "12a150"
     v.FlightTopBar = "12a150"
     v.DistBar = "12a100"
+    v.NeckLongBar = "4d8"
+    v.NeckTieBar = "8a200"
     v.RebarLayers = 2
     v.AnchorFactor = 30#
     v.StartBarMark = 1
@@ -274,6 +279,7 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.DrawEndHooks = False
     v.DrawNeckStirrups = False
     v.FitAnchorToBeam = False
+    v.DrawBeamSections = True
     v.StepDrawMode = "NONE"
     v.HatchScale = CSA_ParseScaleDenom(v.ScaleText) / 2#
     CSA_DefaultInput = v

@@ -300,16 +300,16 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
     ox = CDbl(vLeft + padL) + (drawW - spanX * sc) * 0.5 - winMinX * sc
     oy = CDbl(vTop + padT) + (drawH + spanY * sc) * 0.5 + winMinY * sc
 
-    ' 1. Elevation guides
+    ' 1. Elevation guides (elevation label on LEFT side matching image.png)
     For i = 0 To m.levelCount - 1
         wx1 = ox + m.levels(i).xLeft * sc
         wx2 = ox + m.levels(i).xRight * sc
         wy1 = oy - m.levels(i).y * sc
         DrawClippedLine canvas, wx1, wy1, wx2, wy1, cL, cT, cR, cB, CLR_GUIDE, 1, CSA_PEN_DASH
         If wy1 >= cT + 4# And wy1 <= cB - 4# And modeU = "FIT" Then
-            x2 = CLng(wx2)
-            If x2 > vLeft + vWidth - 46 Then x2 = vLeft + vWidth - 46
-            CSA_CanvasText canvas, x2 + 3, CLng(wy1) - 11, m.levels(i).elevText, CLR_TEXT, 9, True, CSA_ALIGN_LEFT
+            x1 = CLng(wx1)
+            If x1 < vLeft + 6 Then x1 = vLeft + 6
+            CSA_CanvasText canvas, x1 + 2, CLng(wy1) - 11, m.levels(i).elevText, CLR_TEXT, 9, True, CSA_ALIGN_LEFT
         End If
     Next i
 
@@ -367,6 +367,13 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
             wx2 = ox + m.polys(i).xs(0) * sc: wy2 = oy - m.polys(i).ys(0) * sc
             DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, colr, penW
         End If
+    Next i
+
+    ' 2b. Auxiliary dimension/callout lines (including 4-bar X-spider lines inside lower neck)
+    For i = 0 To m.lineCount - 1
+        wx1 = ox + m.lines(i).x1 * sc: wy1 = oy - m.lines(i).y1 * sc
+        wx2 = ox + m.lines(i).x2 * sc: wy2 = oy - m.lines(i).y2 * sc
+        DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_DIM, 1
     Next i
 
     ' 3. Dot rebar blocks (CHAM THEP @ 0.65 scale, spaced 10 mm from longitudinal bars)

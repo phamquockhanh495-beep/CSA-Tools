@@ -111,6 +111,7 @@ Private lblFlightTopBar As MSForms.Label
 Private lblLowLandBar As MSForms.Label
 Private lblUpLandBar As MSForms.Label
 Private lblDistBar As MSForms.Label
+Private lblNeckBars As MSForms.Label
 Private lblLayerAnc As MSForms.Label
 Private lblMarkQty As MSForms.Label
 Private lblBarSym As MSForms.Label
@@ -123,6 +124,8 @@ Private txtFlightTopBar As MSForms.TextBox
 Private txtLowerLandingBar As MSForms.TextBox
 Private txtUpperLandingBar As MSForms.TextBox
 Private txtDistBar As MSForms.TextBox
+Private txtNeckLongBar As MSForms.TextBox
+Private txtNeckTieBar As MSForms.TextBox
 Private WithEvents cboRebarLayers As MSForms.ComboBox
 Private txtAnchorFactor As MSForms.TextBox
 Private txtStartBarMark As MSForms.TextBox
@@ -155,6 +158,7 @@ Private WithEvents chkConcreteDetails As MSForms.CheckBox
 Private WithEvents chkElevations As MSForms.CheckBox
 Private WithEvents chkSectionSymbol As MSForms.CheckBox
 Private WithEvents chkStepCounts As MSForms.CheckBox
+Private WithEvents chkBeamSections As MSForms.CheckBox
 Private txtFlight1 As MSForms.TextBox
 Private txtFlight2 As MSForms.TextBox
 Private txtFlight3 As MSForms.TextBox
@@ -409,7 +413,7 @@ Private Sub BuildLayout()
 
     ' Tab 2: Reinforcement Detailing (100% UI configuration of all bar schedules, joints & switches)
     Set pageRebar = mpgParams.Pages.Add("pagRebar", "Reinforcement")
-    rowY = 4: rowStep = 21
+    rowY = 4: rowStep = 19
     Set txtCover = AddLabeledText(pageRebar, "Concrete Cover (mm):", "txtCover", rowY, 172, 158, "rebar", lblCover)
     rowY = rowY + rowStep
     Set txtFlightBotBar = AddLabeledText(pageRebar, "Flight Bottom Rebar:", "txtFlightBotBar", rowY, 172, 158, "rebar", lblFlightBotBar)
@@ -421,6 +425,9 @@ Private Sub BuildLayout()
     Set txtUpperLandingBar = AddLabeledText(pageRebar, "Upper Landing Rebar:", "txtUpperLandingBar", rowY, 172, 158, "rebar", lblUpLandBar)
     rowY = rowY + rowStep
     Set txtDistBar = AddLabeledText(pageRebar, "Distribution Rebar:", "txtDistBar", rowY, 172, 158, "rebar", lblDistBar)
+    rowY = rowY + rowStep
+    Set txtNeckLongBar = AddLabeledText(pageRebar, "Neck Long / Tie Rebar:", "txtNeckLongBar", rowY, 172, 76, "rebar", lblNeckBars)
+    Set txtNeckTieBar = AddSmallText(pageRebar, "txtNeckTieBar", 254, rowY, 76, "rebar")
     rowY = rowY + rowStep
     Set cboRebarLayers = AddLabeledCombo(pageRebar, "Rebar Layers / Anchor (d):", "cboRebarLayers", rowY, 172, 76, lblLayerAnc)
     cboRebarLayers.AddItem "1"
@@ -437,21 +444,21 @@ Private Sub BuildLayout()
     Set cboLowerJoint = AddLabeledCombo(pageRebar, "Lower Joint Anchorage:", "cboLowerJoint", rowY, 172, 158, lblLowJoint)
     rowY = rowY + rowStep
     Set cboUpperJoint = AddLabeledCombo(pageRebar, "Upper Joint Anchorage:", "cboUpperJoint", rowY, 172, 158, lblUpJoint)
-    rowY = rowY + rowStep + 1
+    rowY = rowY + rowStep + 2
     Set chkUpperLandBars = AddCheck(pageRebar, "chkUpperLandBars", "Upper landing bars", 6, rowY, 160)
     Set chkLowerLandBars = AddCheck(pageRebar, "chkLowerLandBars", "Lower landing bars", 170, rowY, 162)
-    rowY = rowY + 18
+    rowY = rowY + 17
     Set chkUpperLandDots = AddCheck(pageRebar, "chkUpperLandDots", "Upper landing dots", 6, rowY, 160)
     Set chkLowerLandDots = AddCheck(pageRebar, "chkLowerLandDots", "Lower landing dots", 170, rowY, 162)
-    rowY = rowY + 18
+    rowY = rowY + 17
     Set chkEndHooks = AddCheck(pageRebar, "chkEndHooks", "End hooks 30 deg (2d)", 6, rowY, 160)
-    Set chkNeckStirrups = AddCheck(pageRebar, "chkNeckStirrups", "R4 neck stirrups + 4d8", 170, rowY, 162)
-    rowY = rowY + 18
+    Set chkNeckStirrups = AddCheck(pageRebar, "chkNeckStirrups", "Neck stirrups + 4d8", 170, rowY, 162)
+    rowY = rowY + 17
     Set chkFitAnchorToBeam = AddCheck(pageRebar, "chkFitAnchorToBeam", "Fit anchor to beam (>= 50 mm above soffit)", 6, rowY, 326)
 
     ' Tab 3: Display & Plan View Options
     Set pageDisp = mpgParams.Pages.Add("pagDisplay", "Display & Plan")
-    rowY = 8: rowStep = 25
+    rowY = 6: rowStep = 23
     Set txtTitleHeight = AddLabeledText(pageDisp, "Title / Dimension Spacing:", "txtTitleHeight", rowY, 172, 76, "disp", lblTitleGap)
     Set txtDimSpacing = AddSmallText(pageDisp, "txtDimSpacing", 254, rowY, 76, "disp")
     rowY = rowY + rowStep
@@ -459,17 +466,19 @@ Private Sub BuildLayout()
     Set txtTickSize = AddSmallText(pageDisp, "txtTickSize", 254, rowY, 76, "disp")
     rowY = rowY + rowStep + 2
     Set chkOverallWidth = AddCheck(pageDisp, "chkOverallWidth", "Draw overall length dimension", 6, rowY, 324)
-    rowY = rowY + 20
+    rowY = rowY + 18
     Set chkConcreteDetails = AddCheck(pageDisp, "chkConcreteDetails", "Concrete details (15 dimensions)", 6, rowY, 324)
-    rowY = rowY + 20
+    rowY = rowY + 18
     Set chkElevations = AddCheck(pageDisp, "chkElevations", "Draw elevation marks (Cao do)", 6, rowY, 324)
-    rowY = rowY + 20
+    rowY = rowY + 18
     Set chkSectionSymbol = AddCheck(pageDisp, "chkSectionSymbol", "Draw section title & scale", 6, rowY, 324)
-    rowY = rowY + 20
+    rowY = rowY + 18
     Set chkStepCounts = AddCheck(pageDisp, "chkStepCounts", "Annotate step count x tread", 6, rowY, 324)
-    rowY = rowY + 28
+    rowY = rowY + 18
+    Set chkBeamSections = AddCheck(pageDisp, "chkBeamSections", "Draw beam cross-sections (DT1-DT4)", 6, rowY, 324)
+    rowY = rowY + 24
     Set lblPlanHdr = AddLabel(pageDisp, "lblPlanHdr", "Plan View Parameters", 4, rowY, 326, 16, 8.5, True, CLR_NAVY)
-    rowY = rowY + 20
+    rowY = rowY + 18
     Set txtFlight1 = AddLabeledText(pageDisp, "Risers Flight 1 / 2 / 3:", "txtFlight1", rowY, 172, 49, "plan", lblFlights123)
     Set txtFlight2 = AddSmallText(pageDisp, "txtFlight2", 226, rowY, 49, "plan")
     Set txtFlight3 = AddSmallText(pageDisp, "txtFlight3", 280, rowY, 50, "plan")
@@ -609,6 +618,7 @@ Private Sub ApplyLanguage()
     lblLowLandBar.Caption = CSA_Tr("LOW_LAND_BAR")
     lblUpLandBar.Caption = CSA_Tr("UP_LAND_BAR")
     lblDistBar.Caption = CSA_Tr("DIST_BAR")
+    lblNeckBars.Caption = CSA_Tr("NECK_BARS")
     lblLayerAnc.Caption = CSA_Tr("LAYER_ANC")
     lblMarkQty.Caption = CSA_Tr("MARK_QTY")
     lblBarSym.Caption = CSA_Tr("BAR_SYM")
@@ -629,6 +639,7 @@ Private Sub ApplyLanguage()
     chkElevations.Caption = CSA_Tr("OPT_ELEV")
     chkSectionSymbol.Caption = CSA_Tr("OPT_SYM")
     chkStepCounts.Caption = CSA_Tr("OPT_STEPS")
+    chkBeamSections.Caption = CSA_Tr("OPT_BEAM_SECS")
     lblPlanHdr.Caption = CSA_Tr("HDR_PLAN")
     lblFlights123.Caption = CSA_Tr("FLIGHTS_123")
     lblPlanTreadLand.Caption = CSA_Tr("PLAN_TREAD_L")
@@ -1014,6 +1025,8 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.LowerLandingBar = Trim$(CStr(txtLowerLandingBar.Value))
     v.UpperLandingBar = Trim$(CStr(txtUpperLandingBar.Value))
     v.DistBar = Trim$(CStr(txtDistBar.Value))
+    v.NeckLongBar = Trim$(CStr(txtNeckLongBar.Value))
+    v.NeckTieBar = Trim$(CStr(txtNeckTieBar.Value))
     v.RebarLayers = IIf(cboRebarLayers.ListIndex = 0, 1, 2)
     v.AnchorFactor = ParseUiDouble(CStr(txtAnchorFactor.Value))
     v.StartBarMark = CLng(txtStartBarMark.Value)
@@ -1039,6 +1052,7 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.DrawElevations = CBool(chkElevations.Value)
     v.DrawSectionSymbol = CBool(chkSectionSymbol.Value)
     v.DrawStepCounts = CBool(chkStepCounts.Value)
+    v.DrawBeamSections = CBool(chkBeamSections.Value)
 
     ' Sync derived Plan View fields cleanly
     v.Width = v.FlightWidthMm
@@ -1139,6 +1153,8 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     txtLowerLandingBar.Value = v.LowerLandingBar
     txtUpperLandingBar.Value = v.UpperLandingBar
     txtDistBar.Value = v.DistBar
+    txtNeckLongBar.Value = IIf(Len(Trim$(v.NeckLongBar)) > 0, v.NeckLongBar, "4d8")
+    txtNeckTieBar.Value = IIf(Len(Trim$(v.NeckTieBar)) > 0, v.NeckTieBar, "8a200")
     cboRebarLayers.ListIndex = IIf(v.RebarLayers = 1, 0, 1)
     txtAnchorFactor.Value = FormatTrim(v.AnchorFactor)
     txtStartBarMark.Value = CStr(IIf(v.StartBarMark > 0, v.StartBarMark, 1))
@@ -1164,6 +1180,7 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     chkElevations.Value = v.DrawElevations
     chkSectionSymbol.Value = v.DrawSectionSymbol
     chkStepCounts.Value = v.DrawStepCounts
+    chkBeamSections.Value = v.DrawBeamSections
     txtFlight1.Value = CStr(v.Flight1Risers)
     txtFlight2.Value = CStr(v.Flight2Risers)
     txtFlight3.Value = CStr(v.Flight3Risers)
@@ -1515,6 +1532,12 @@ Private Sub chkSectionSymbol_Click()
 End Sub
 
 Private Sub chkStepCounts_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
+End Sub
+
+Private Sub chkBeamSections_Click()
     If mUpdating Then Exit Sub
     EnsurePreviewTabFor "SECTION"
     RefreshPreview

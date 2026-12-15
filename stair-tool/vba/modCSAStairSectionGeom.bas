@@ -96,6 +96,18 @@ Public Type CSASecBeamHatch
     hatchScale As Double
 End Type
 
+Public Type CSASecBeamDetail
+    nameText As String
+    widthMm As Double
+    heightMm As Double
+    coverMm As Double
+    topElevM As Double
+    topBarSpec As String
+    botBarSpec As String
+    tieSpec As String
+    scaleText As String
+End Type
+
 Public Type CSASecCaption
     enabled As Boolean
     minX As Double
@@ -126,6 +138,8 @@ Public Type CSASectionModel
     textCount As Long
     beamHatches() As CSASecBeamHatch
     beamHatchCount As Long
+    beamDetails() As CSASecBeamDetail
+    beamDetailCount As Long
     stepHatches() As CSASecPoly
     stepHatchCount As Long
     hatchScale As Double
@@ -618,6 +632,8 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
     Dim pLine As CSAPath2D, pLineOther As CSAPath2D, span As Double
     Dim regNames As Variant, rIdx As Long, regEnabled As Boolean, hasClearSpan As Boolean
     Dim tBar As CSAPt2D, tDot As CSAPt2D
+    Dim tmpNeckCnt As Long, tmpNeckD As Double
+    Dim tmpTieD As Double, tmpTieSp As Double
 
     issue = ""
     If Not CSA_ValidateConcreteDetails(v, issue) Then Exit Function
@@ -648,6 +664,18 @@ Public Function CSA_ValidateRebarPreflight(ByRef v As CSAStairInput, ByRef issue
        Not CSA_ParseBar(v.DistBar, distD, distSp, tmpClean) Then
         issue = CSA_Tr("ERR_BAR_FORMAT")
         Exit Function
+    End If
+    If Len(Trim$(v.NeckLongBar)) > 0 Then
+        If Not CSA_ParseCountBar(v.NeckLongBar, tmpNeckCnt, tmpNeckD, 4) Then
+            issue = CSA_Tr("ERR_NECK_BAR")
+            Exit Function
+        End If
+    End If
+    If Len(Trim$(v.NeckTieBar)) > 0 Then
+        If Not CSA_ParseBar(v.NeckTieBar, tmpTieD, tmpTieSp, tmpClean) Then
+            issue = CSA_Tr("ERR_NECK_BAR")
+            Exit Function
+        End If
     End If
 
     BuildConcreteOutline raw, v, rawPath
@@ -847,6 +875,9 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     Dim isSingle As Boolean, lowDrop As Double, upDrop As Double
     Dim sfTopPath As CSAPath2D, sfBotPath As CSAPath2D
     Dim sfLeftX As Double, sfRightX As Double, dimMinX As Double
+    Dim symPref As String, beamMainSpec As String, beamTieSpec As String, secScaleTxt As String
+    Dim neckLongCnt As Long, neckLongD As Double, neckLongSpec As String, neckTieSpec As String
+    Dim neckCx As Double, neckCy As Double, topShelfY As Double
 
     If Not CSA_ComputeSection24Points(v, v.InsertX, v.InsertY, raw, geomErr) Then Exit Sub
     isSingle = IsSingleFlight(v)
@@ -869,6 +900,7 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     If Len(symMark) = 0 Then symMark = "1-1"
     hScale = IIf(v.HatchScale > 0#, v.HatchScale, CSA_ParseScaleDenom(v.ScaleText) / 2#)
     m.hatchScale = hScale
+    secScaleTxt = CSA_FormatScaleSlash(v.ScaleText)
 
     ' 1. Concrete outline on 21-CSA-BD (Single-Flight uses open top/bottom wings closed by 22-CSA-NC breaklines)
     If isSingle Then
@@ -878,29 +910,56 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
         AddPathPoly m, cleanPoly, CSA_LAYER_CONCRETE, True
     End If
 
-    ' 1b. Beam dashed rectangles + concrete hatch (05-CSA-Hatch, supports downstand & upstand outer beams)
+    ' 1b. Beam dashed rectangles + concrete hatch (05-CSA-Hatch) + DT1..DT4 beam cross-section specs
     lowB = SupportBeam(raw, False)
     upB = SupportBeam(raw, True)
     lowDrop = EffectiveBeamDrop(v.LowBeamDownstand, v.LowerSlab)
     upDrop = EffectiveBeamDrop(v.UpBeamDownstand, v.UpperSlab)
+    symPref = IIf(UCase$(Trim$(v.BarSymbol)) = "T", "T", "%%C")
+    beamMainSpec = "2" & symPref & "16"
+    beamTieSpec = symPref & "8-100"
     If (Not isSingle) And v.LowOuterBeamW > 0.5 And lowDrop > 0.5 Then
         If IsLowerOuterUpstand(v) Then
             AddBeamHatch m, raw(0).X, raw(20).Y, raw(0).X + v.LowOuterBeamW, raw(0).Y + lowDrop, CSA_LAYER_HATCH, hScale
+            If v.DrawBeamSections Then
+                AddBeamDetail m, "DT1", v.LowOuterBeamW, v.LowBeamDownstand, IIf(v.CoverMm > 25#, v.CoverMm, 25#), _
+                              v.BottomElevation + lowDrop / 1000#, beamMainSpec, beamMainSpec, beamTieSpec, secScaleTxt
+            End If
         Else
             AddBeamHatch m, raw(22).X, raw(22).Y, raw(21).X, raw(0).Y, CSA_LAYER_HATCH, hScale
+            If v.DrawBeamSections Then
+                AddBeamDetail m, "DT1", v.LowOuterBeamW, v.LowBeamDownstand, IIf(v.CoverMm > 25#, v.CoverMm, 25#), _
+                              v.BottomElevation, beamMainSpec, beamMainSpec, beamTieSpec, secScaleTxt
+            End If
         End If
     End If
     If lowB.exists Then
         AddBeamHatch m, lowB.leftX, lowB.bottomY, lowB.rightX, raw(0).Y, CSA_LAYER_HATCH, hScale
+        If v.DrawBeamSections Then
+            AddBeamDetail m, "DT2", lowB.rightX - lowB.leftX, raw(0).Y - lowB.bottomY, IIf(v.CoverMm > 25#, v.CoverMm, 25#), _
+                          v.BottomElevation, beamMainSpec, beamMainSpec, beamTieSpec, secScaleTxt
+        End If
     End If
     If upB.exists Then
         AddBeamHatch m, upB.leftX, upB.bottomY, upB.rightX, raw(4).Y, CSA_LAYER_HATCH, hScale
+        If v.DrawBeamSections Then
+            AddBeamDetail m, "DT3", upB.rightX - upB.leftX, raw(4).Y - upB.bottomY, IIf(v.CoverMm > 25#, v.CoverMm, 25#), _
+                          v.TopElevation, beamMainSpec, beamMainSpec, beamTieSpec, secScaleTxt
+        End If
     End If
     If v.UpOuterBeamW > 0.5 And upDrop > 0.5 Then
         If IsUpperOuterUpstand(v) Then
             AddBeamHatch m, raw(5).X - v.UpOuterBeamW, raw(8).Y, raw(5).X, raw(5).Y + upDrop, CSA_LAYER_HATCH, hScale
+            If v.DrawBeamSections Then
+                AddBeamDetail m, "DT4", v.UpOuterBeamW, v.UpBeamDownstand, IIf(v.CoverMm > 25#, v.CoverMm, 25#), _
+                              v.TopElevation + upDrop / 1000#, beamMainSpec, beamMainSpec, beamTieSpec, secScaleTxt
+            End If
         Else
             AddBeamHatch m, raw(7).X, raw(6).Y, raw(6).X, raw(5).Y, CSA_LAYER_HATCH, hScale
+            If v.DrawBeamSections Then
+                AddBeamDetail m, "DT4", v.UpOuterBeamW, v.UpBeamDownstand, IIf(v.CoverMm > 25#, v.CoverMm, 25#), _
+                              v.TopElevation, beamMainSpec, beamMainSpec, beamTieSpec, secScaleTxt
+            End If
         End If
     End If
 
@@ -909,7 +968,7 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     m.caption.minX = minX: m.caption.maxX = maxX: m.caption.minY = minY
     m.caption.titleText = Trim$(v.StairName)
     m.caption.sectionMark = symMark
-    m.caption.scaleText = CSA_FormatScaleSlash(v.ScaleText)
+    m.caption.scaleText = secScaleTxt
     m.caption.titleHeight = titleH
     m.caption.dimGap = gap
     m.caption.showSymbol = v.DrawSectionSymbol
@@ -935,10 +994,10 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
         End If
     End If
 
-    ' 4. Elevation horizontal guides (01-CSA-Grid) + Cao do blocks (11-CSA-Cao Do, scale 0.25)
+    ' 4. Elevation horizontal guides (01-CSA-Grid) + Cao do blocks on LEFT side (11-CSA-Cao Do, scale 0.25)
     If v.DrawElevations Then
-        AddLevelGuide m, minX - 400#, maxX + 500#, raw(0).Y, v.BottomElevation
-        AddLevelGuide m, minX - 400#, maxX + 500#, raw(4).Y, v.TopElevation
+        AddLevelGuide m, minX - 500#, maxX + 500#, raw(0).Y, v.BottomElevation
+        AddLevelGuide m, minX - 500#, maxX + 500#, raw(4).Y, v.TopElevation
     End If
 
     ' 5. Complete Rebar detailing (2-flight, 3-flight, Single-Flight, downstand & upstand outer beams)
@@ -1025,21 +1084,44 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
             Next rIdx
         Next layerIdx
 
-        ' 5d. Optional / automatic (>=150mm) LOWER neck stirrups on 19-CSA-Tie + 4d8 corner bars.
+        ' 5d. Optional / automatic (>=150mm) LOWER neck stirrups on 19-CSA-Tie + 4 corner longitudinal bars.
         ' Stirrup & corner bars sit strictly ABOVE y = 0 (never inside lower slab or beam).
         ' Upper neck stirrups are never created (disabled per real stair construction practice).
         If NeckEnabled(raw, v, False) Then
+            neckLongCnt = 4: neckLongD = 8#
+            If Len(Trim$(v.NeckLongBar)) > 0 Then
+                If Not CSA_ParseCountBar(v.NeckLongBar, neckLongCnt, neckLongD, 4) Then
+                    neckLongCnt = 4: neckLongD = 8#
+                End If
+                neckLongSpec = CSA_FormatCountBar(v.NeckLongBar, v.BarSymbol, 4)
+            Else
+                neckLongSpec = CSA_FormatCountBar("4d8", v.BarSymbol, 4)
+            End If
+            If Len(Trim$(v.NeckTieBar)) > 0 Then
+                neckTieSpec = CSA_FormatBarNotation(v.NeckTieBar, v.BarSymbol)
+            Else
+                neckTieSpec = CSA_FormatBarNotation("8a200", v.BarSymbol)
+            End If
+
             nBox = CalcNeckBox(raw, cover, False)
             rTie = CalcNeckFilletRadius(nBox)
             BuildRoundedBox nBox, rTie, rBox
             AddRoundedRectPoly m, rBox, CSA_LAYER_TIE
             CalcNeckDots nBox, rTie, nDots
             For k = 0 To 3
-                AddSecDot m, nDots(k).X, nDots(k).Y, 8#, CSA_LAYER_REBAR
+                AddSecDot m, nDots(k).X, nDots(k).Y, neckLongD, CSA_LAYER_REBAR
             Next k
-            ' Lower neck: pure 2-point horizontal leaders to the RIGHT, strictly above y = 0,
-            ' so AutoCAD's Architectural tick on the stirrup leg slants cleanly (\) per standard.
-            tieTargetY = nDots(2).Y - 165#
+
+            ' 4-bar X-spider callout lines connecting all 4 corner dots through their exact center (image_3)
+            AddSecLine m, nDots(0).X, nDots(0).Y, nDots(2).X, nDots(2).Y, CSA_LAYER_DIM
+            AddSecLine m, nDots(1).X, nDots(1).Y, nDots(3).X, nDots(3).Y, CSA_LAYER_DIM
+            neckCx = (nDots(0).X + nDots(2).X) * 0.5
+            neckCy = (nDots(0).Y + nDots(2).Y) * 0.5
+
+            ' Lower neck stirrup callout (pure 2-point horizontal leader to the RIGHT, strictly above y = 0)
+            topShelfY = nDots(2).Y - 10#
+            If topShelfY < neckCy + 55# Then topShelfY = neckCy + 55#
+            tieTargetY = topShelfY - 165#
             If tieTargetY < raw(1).Y + 95# Then tieTargetY = raw(1).Y + 95#
             If tieTargetY > nBox.topY - 20# Then tieTargetY = nBox.topY - 20#
             If tieTargetY < nBox.bottomY + 18# Then tieTargetY = (nBox.bottomY + nBox.topY) * 0.5
@@ -1047,12 +1129,14 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
             nTarget = CSA_Pt(nBox.rightX, tieTargetY)
             nShelf = CSA_Pt(nBox.rightX + 120#, botShelfY)
             AddCallout m, nTarget.X, nTarget.Y, nShelf.X, nShelf.Y, CStr(markNo), _
-                       CSA_FormatBarNotation("8a200", v.BarSymbol), False, True
+                       neckTieSpec, False, True
             markNo = markNo + 1
-            nTarget = nDots(2) ' Top-right corner dot (pure horizontal 2-point leader)
-            nShelf = CSA_Pt(nBox.rightX + 120#, nDots(2).Y)
+
+            ' 4 longitudinal corner bars callout: Arch tick at X-center, vertical stem up, horizontal shelf right
+            nTarget = CSA_Pt(neckCx, neckCy)
+            nShelf = CSA_Pt(nBox.rightX + 120#, topShelfY)
             AddCallout m, nTarget.X, nTarget.Y, nShelf.X, nShelf.Y, CStr(markNo), _
-                       CSA_FormatBarNotation("8a200", v.BarSymbol, 4), True, True
+                       neckLongSpec, False, True
             markNo = markNo + 1
         End If
     End If
@@ -1243,17 +1327,17 @@ End Sub
 
 Private Sub AddBreaklinePoly(ByRef m As CSASectionModel, ByVal xPos As Double, _
                              ByVal yTop As Double, ByVal yBot As Double, ByVal layerName As String)
-    ' Standard CAD zig-zag section breakline (net cat) closing an open floor-slab wing on 22-CSA-NC.
+    ' Compact CAD zig-zag section breakline (1/2 breaksize) closing an open floor-slab wing on 22-CSA-NC.
     Dim p As CSASecPoly, slabH As Double, ext As Double, midY As Double
     Dim zigH As Double, zigW As Double
     slabH = Abs(yTop - yBot)
-    ext = slabH * 0.25
-    If ext < 60# Then ext = 60#
+    ext = slabH * 0.15
+    If ext < 35# Then ext = 35#
     midY = (yTop + yBot) * 0.5
-    zigH = slabH * 0.16
-    If zigH < 24# Then zigH = 24#
-    If zigH > 45# Then zigH = 45#
-    zigW = 55#
+    zigH = slabH * 0.08
+    If zigH < 12# Then zigH = 12#
+    If zigH > 22# Then zigH = 22#
+    zigW = 28#
 
     InitPoly p, layerName, False
     AddPolyPt p, xPos, yTop + ext
@@ -2093,27 +2177,28 @@ Private Function NeckEnabled(ByRef raw() As CSAPt2D, ByRef v As CSAStairInput, B
     ' Lower neck only: automatic R4 stirrup + 4 corner bars whenever lower neck height >= 150 mm
     ' (both Single-Flight and 2/3-Flight stairs), or optional toggle on unsupported lower neck > 100 mm.
     ' Upper neck stirrups are never created.
-    Dim b As CSABeamBox, nh As Double
+    Dim b As CSABeamBox, nh As Double, minTopY As Double
     If upper Then Exit Function
     nh = NeckHeight(raw, False)
+    minTopY = raw(1).Y + 2# * v.CoverMm + 24#
     If nh >= 150# Then
-        If raw(14).Y >= raw(1).Y + 28# Then
+        If raw(14).Y >= minTopY Then
             NeckEnabled = True
             Exit Function
         End If
     End If
     If Not v.DrawNeckStirrups Then Exit Function
     b = SupportBeam(raw, False)
-    NeckEnabled = (nh > 100# And Not b.exists And raw(14).Y >= raw(1).Y + 28#)
+    NeckEnabled = (nh > 100# And Not b.exists And raw(14).Y >= minTopY)
 End Function
 
 Private Function CalcNeckBox(ByRef raw() As CSAPt2D, ByVal cover As Double, _
                              ByVal upper As Boolean) As CSANeckBox
-    ' R4 stirrup centerline offset = cover + 4 mm.
-    ' Lower neck stirrup & 4 corner bars ALWAYS sit strictly ABOVE lower slab/beam top (raw(1).Y + 4),
-    ' never penetrating downward into the lower slab or support beam.
+    ' Stirrup outer edge offset = exact concrete cover (BTBV) from ALL 4 neck faces:
+    ' left (raw(1).X + cover), right (raw(14).X - cover), bottom (raw(1).Y + cover above slab/beam top),
+    ' and top (cover below neck top / soffit corner).
     Dim b As CSANeckBox, inset As Double
-    inset = cover + 4#
+    inset = cover
     If upper Then
         b.leftX = raw(3).X + inset
         b.bottomY = raw(13).Y + inset
@@ -2122,9 +2207,9 @@ Private Function CalcNeckBox(ByRef raw() As CSAPt2D, ByVal cover As Double, _
     Else
         b.leftX = raw(1).X + inset
         b.rightX = raw(14).X - inset
-        b.bottomY = raw(1).Y + 4#
+        b.bottomY = raw(1).Y + inset
         b.topY = raw(2).Y - inset
-        If raw(14).Y < b.topY Then b.topY = raw(14).Y
+        If (raw(14).Y - inset) < b.topY Then b.topY = raw(14).Y - inset
         If b.topY < b.bottomY + 24# Then b.topY = b.bottomY + 24#
     End If
     CalcNeckBox = b
@@ -2181,7 +2266,7 @@ Private Function NeckError(ByRef raw() As CSAPt2D, ByRef poly As CSAPath2D, _
         b = CalcNeckBox(raw, cover, False)
         BuildBoxPath b, bp
         If (b.rightX - b.leftX) < 24# Or (b.topY - b.bottomY) < 24# Or _
-           CSA_PathClearance(bp, poly) < (cover + 4# - 0.01) Then
+           CSA_PathClearance(bp, poly) < (cover - 0.01) Then
             NeckError = CSA_Tr("ERR_SIDE_LOW") & CSA_Tr("ERR_NECK_TAIL")
         End If
     End If
@@ -2330,10 +2415,16 @@ Private Function CalcNotePosition(ByRef barPt As CSAPt2D, ByRef dotPt As CSAPt2D
                                   ByVal isTop As Boolean, ByVal isDotted As Boolean, _
                                   ByVal isRight As Boolean) As CSAPt2D
     ' Uniform compact callout geometry across lower landing, flight, and upper landing:
-    ' 60 mm horizontal stem offset, 160 mm inner bar shelf, 370 mm outer dot shelf (210 mm bubble pitch).
+    ' - Top side: 160 mm inner bar shelf, 370 mm outer dot shelf (text sits above shelf, clear of top slab).
+    ' - Bottom side: 230 mm inner bar shelf, 470 mm outer dot shelf so text above shelf clears soffit
+    '   and bar/dot callouts always stack vertically without colliding horizontally (image_4).
     Dim xVal As Double, yVal As Double, dxOff As Double, dyOff As Double
     dxOff = 60#
-    dyOff = IIf(isDotted, 370#, 160#)
+    If isTop Then
+        dyOff = IIf(isDotted, 370#, 160#)
+    Else
+        dyOff = IIf(isDotted, 470#, 230#)
+    End If
     If isRight Then
         xVal = IIf(barPt.X > dotPt.X, barPt.X, dotPt.X) + dxOff
     Else
@@ -2349,11 +2440,33 @@ End Function
 Private Sub ResetSecModel(ByRef m As CSASectionModel)
     m.polyCount = 0: m.lineCount = 0: m.dotCount = 0
     m.dimCount = 0: m.levelCount = 0: m.calloutCount = 0: m.textCount = 0
-    m.beamHatchCount = 0: m.stepHatchCount = 0: m.hatchScale = 12.5
+    m.beamHatchCount = 0: m.beamDetailCount = 0: m.stepHatchCount = 0: m.hatchScale = 12.5
     m.caption.enabled = False
     Erase m.polys: Erase m.lines: Erase m.dots
     Erase m.dims: Erase m.levels: Erase m.callouts: Erase m.texts
-    Erase m.beamHatches: Erase m.stepHatches
+    Erase m.beamHatches: Erase m.beamDetails: Erase m.stepHatches
+End Sub
+
+Private Sub AddBeamDetail(ByRef m As CSASectionModel, ByVal beamName As String, _
+                          ByVal wMm As Double, ByVal hMm As Double, ByVal coverMm As Double, _
+                          ByVal topElevM As Double, ByVal topBar As String, ByVal botBar As String, _
+                          ByVal tieSpec As String, ByVal scaleText As String)
+    If wMm < 50# Or hMm < 50# Then Exit Sub
+    If m.beamDetailCount = 0 Then
+        ReDim m.beamDetails(0 To 0)
+    Else
+        ReDim Preserve m.beamDetails(0 To m.beamDetailCount)
+    End If
+    m.beamDetails(m.beamDetailCount).nameText = beamName
+    m.beamDetails(m.beamDetailCount).widthMm = wMm
+    m.beamDetails(m.beamDetailCount).heightMm = hMm
+    m.beamDetails(m.beamDetailCount).coverMm = coverMm
+    m.beamDetails(m.beamDetailCount).topElevM = topElevM
+    m.beamDetails(m.beamDetailCount).topBarSpec = topBar
+    m.beamDetails(m.beamDetailCount).botBarSpec = botBar
+    m.beamDetails(m.beamDetailCount).tieSpec = tieSpec
+    m.beamDetails(m.beamDetailCount).scaleText = scaleText
+    m.beamDetailCount = m.beamDetailCount + 1
 End Sub
 
 Private Sub AddBeamHatch(ByRef m As CSASectionModel, ByVal x1 As Double, ByVal y1 As Double, _

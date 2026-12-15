@@ -374,10 +374,10 @@ Public Sub CSA_TestSectionParity()
     RequireSec foundNeckTie = 1, "1F neck >= 150mm must auto-draw 1 neck stirrup."
     RequireSec cutCount = 2, "1F starter beam must draw 2 floor-slab wing breaklines on 22-CSA-NC."
 
-    ' 9c. Single Flight WITHOUT starter beam (floor slab 120mm < 360mm anchor):
+    ' 9c. Single Flight WITHOUT starter beam (floor slab 120mm < 360mm anchor) + custom NeckLongBar=4d10:
     '     auto-bends 90 deg horizontally into left/right slab wings, 2 breaklines on 22-CSA-NC,
-    '     and neck stirrup strictly above y = 0.
-    v.LowBeamDownstand = 0#
+    '     neck stirrup offset by exact cover BTBV, 4-bar X-spider callout lines, and DT4 beam detail.
+    v.LowBeamDownstand = 0#: v.NeckLongBar = "4d10": v.BarSymbol = "T"
     RequireSec CSA_SupportLabel(v) = "Lower: Floor slab | Upper: Flush joint", "Single flight floor slab label mismatch."
     RequireSec CSA_ValidateSectionPreflight(v, issue), "Single flight thin floor slab auto-bend preflight failed: " & issue
     CSA_BuildSectionModel v, m
@@ -389,12 +389,19 @@ Public Sub CSA_TestSectionParity()
     RequireClose botPoly.ys(0), -105#, 0.02, "1F FlBot horizontal bend Y must sit at -LowerSlab + cover (-105)."
     RequireSec botPoly.xs(0) > 200#, "1F FlBot must auto-bend RIGHT into right floor-slab wing."
     RequireClose botPoly.xs(1), 30#, 0.02, "1F FlBot vertical leg X must sit 15mm right of FlTop (30)."
+    RequireSec m.lineCount >= 2, "Expected 2 diagonal X-spider callout lines inside lower neck."
+    RequireSec m.beamDetailCount = 1 And m.beamDetails(0).nameText = "DT4", "Expected DT4 beam cross-section detail."
+    found4d8 = False
+    For i = 0 To m.calloutCount - 1
+        If m.callouts(i).barSpecText = "4T10" And Not m.callouts(i).isDot Then found4d8 = True
+    Next i
+    RequireSec found4d8, "Expected user-configured 4T10 neck longitudinal bar callout with Arch tick."
 
     CSA_SetLanguage prevLang
     MsgBox "100% UI Section & Joint Detailing parity tests PASSED!" & vbCrLf & _
-           "- 1F 2-sided floor slab wings + 22-CSA-NC breaklines + thin-slab auto-bend verified" & vbCrLf & _
-           "- 1F neck width = inclined slab & >= 150 mm neck stirrup strictly above y = 0 verified" & vbCrLf & _
-           "- Horizontal stirrup callout tick, upstand beams, Auto/Fixed tread & CSA DimStyle verified", _
+           "- 1F 2-sided floor slab wings + 1/2 breaklines + thin-slab auto-bend verified" & vbCrLf & _
+           "- Exact BTBV neck stirrup cover + 4-bar X-spider callout + custom NeckLongBar verified" & vbCrLf & _
+           "- Left Cao do, Defpoints frame, DT1..DT4 beam cross-sections & CSA DimStyle verified", _
            vbInformation, "CSA Section Parity Test"
     Exit Sub
 

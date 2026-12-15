@@ -520,7 +520,7 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'CSA_LAYER_CUT', 'raw(15) = CSA_Pt(ao27, 0#)',
                     'remHoriz = ancLen - availVert',
                     'If nh >= 150# Then',
-                    'b.bottomY = raw(1).Y + 4#',
+                    'b.bottomY = raw(1).Y + inset',
                     'botShelfY = tieTargetY'):
             self.assertIn(sym, geom)
         # Neck stirrup must NEVER penetrate downward into lower slab (raw(20).Y)
@@ -533,6 +533,38 @@ class VbaApiCompatibilityTests(unittest.TestCase):
         ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
         self.assertIn('CSA_Tr("LAND_SLABS_1F")', ctrl)
         self.assertIn('CSA_Tr("HDR_LOW_BEAM_1F")', ctrl)
+
+    def test_neck_cover_spider_callout_defpoints_and_dt1_dt4_beams(self):
+        types_src = (VBA / 'modCSAStairTypes.bas').read_text()
+        for sym in ('NeckLongBar As String', 'NeckTieBar As String',
+                    'DrawBeamSections As Boolean', 'v.NeckLongBar = "4d8"',
+                    'v.NeckTieBar = "8a200"', 'v.DrawBeamSections = True'):
+            self.assertIn(sym, types_src)
+
+        math_src = (VBA / 'modCSAStairMath.bas').read_text()
+        self.assertIn('Public Function CSA_ParseCountBar(', math_src)
+        self.assertIn('Public Function CSA_FormatCountBar(', math_src)
+
+        geom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
+        for sym in ('Public Type CSASecBeamDetail', 'AddBeamDetail',
+                    '"DT1"', '"DT2"', '"DT3"', '"DT4"',
+                    'inset = cover', 'If (raw(14).Y - inset) < b.topY',
+                    'zigW = 28#', 'dyOff = IIf(isDotted, 470#, 230#)',
+                    'AddSecLine m, nDots(0).X, nDots(0).Y, nDots(2).X, nDots(2).Y, CSA_LAYER_DIM',
+                    'CSA_FormatCountBar(v.NeckLongBar', 'CSA_Tr("ERR_NECK_BAR")'):
+            self.assertIn(sym, geom)
+
+        draw = (VBA / 'modCSAStairSectionDraw.bas').read_text()
+        for sym in ('markX = lv.xLeft + 180#', 'EnsureDefpointsLayer',
+                    'ComputeCollectionBBox', 'DrawDefpointsFrame',
+                    '"Defpoints"', 'DrawBeamDetailNote', 'DrawBeamCrossSection'):
+            self.assertIn(sym, draw)
+
+        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
+        for sym in ('txtNeckLongBar', 'txtNeckTieBar', 'chkBeamSections',
+                    'CSA_Tr("NECK_BARS")', 'CSA_Tr("OPT_BEAM_SECS")',
+                    'Private Sub chkBeamSections_Click()'):
+            self.assertIn(sym, ctrl)
 
 
 if __name__ == '__main__':

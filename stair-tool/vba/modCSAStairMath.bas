@@ -334,6 +334,58 @@ Public Function CSA_FormatBarNotation(ByVal barSpec As String, ByVal symbolPrefi
     End If
 End Function
 
+Public Function CSA_ParseCountBar(ByVal barSpec As String, ByRef outCount As Long, _
+                                  ByRef outDiam As Double, _
+                                  Optional ByVal defaultCount As Long = 4) As Boolean
+    ' Parses count + diameter specs such as "4d8", "4T10", "4%%C12", "4-10", "d10", "10".
+    Dim s As String, i As Long, ch As String, sepPos As Long
+    Dim cntStr As String, dStr As String, cntVal As Double
+    s = UCase$(Replace(Trim$(barSpec), " ", ""))
+    If Len(s) = 0 Then Exit Function
+    s = Replace(s, "%%C", "D")
+    sepPos = 0
+    For i = 1 To Len(s)
+        ch = Mid$(s, i, 1)
+        If ch = "D" Or ch = "T" Or ch = "R" Or ch = "-" Or ch = "X" Then
+            sepPos = i
+            Exit For
+        End If
+    Next i
+    If sepPos = 0 Then
+        ' Pure diameter number (e.g. "10" -> defaultCount bars of 10 mm)
+        If Not CSA_TryParseDouble(s, outDiam) Then Exit Function
+        If outDiam <= 0# Then Exit Function
+        outCount = IIf(defaultCount > 0, defaultCount, 4)
+        CSA_ParseCountBar = True
+    ElseIf sepPos = 1 Then
+        ' Leading symbol only (e.g. "d10", "T12" -> defaultCount bars)
+        dStr = Mid$(s, 2)
+        If Not CSA_TryParseDouble(dStr, outDiam) Then Exit Function
+        If outDiam <= 0# Then Exit Function
+        outCount = IIf(defaultCount > 0, defaultCount, 4)
+        CSA_ParseCountBar = True
+    Else
+        cntStr = Left$(s, sepPos - 1)
+        dStr = Mid$(s, sepPos + 1)
+        If Not CSA_TryParseDouble(cntStr, cntVal) Then Exit Function
+        If Not CSA_TryParseDouble(dStr, outDiam) Then Exit Function
+        If cntVal < 1# Or outDiam <= 0# Then Exit Function
+        outCount = CLng(cntVal)
+        CSA_ParseCountBar = True
+    End If
+End Function
+
+Public Function CSA_FormatCountBar(ByVal barSpec As String, ByVal symbolPrefix As String, _
+                                   Optional ByVal defaultCount As Long = 4) As String
+    Dim cnt As Long, d As Double, pref As String
+    pref = IIf(UCase$(Trim$(symbolPrefix)) = "T", "T", "%%C")
+    If CSA_ParseCountBar(barSpec, cnt, d, defaultCount) Then
+        CSA_FormatCountBar = CStr(cnt) & pref & CSA_TrimZero(d)
+    Else
+        CSA_FormatCountBar = CStr(defaultCount) & pref & "8"
+    End If
+End Function
+
 Public Function CSA_FormatElevation(ByVal elevM As Double) As String
     ' Exact port of csad:leveltext + csad:fixed3 (always +/- and 3 decimals).
     Dim absVal As Double, s As String
