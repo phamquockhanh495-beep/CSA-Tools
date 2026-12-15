@@ -20,6 +20,7 @@ Private Const CLR_DIM As Long = &H99551B        ' Dimension & Leader blue (04-CS
 Private Const CLR_TEXT As Long = &H403020       ' Dark charcoal text
 Private Const CLR_GUIDE As Long = &HC0B4A8      ' Elevation guide grey
 Private Const CLR_HATCH As Long = &H9A8C80      ' Concrete/brick hatch grey (05-CSA-Hatch)
+Private Const CLR_CUT As Long = &H339900        ' Section breakline green (22-CSA-NC, BGR)
 
 Public Function CSA_RenderStairIconBitmap(ByVal widthPx As Long, ByVal heightPx As Long) As Object
     Dim canvas As CSA_GdiCanvas
@@ -251,10 +252,17 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
 
     Select Case modeU
         Case "LOWER"
-            winMinX = rawCheck(1).X - 650#
-            winMaxX = rawCheck(14).X + 680#
-            winMinY = rawCheck(22).Y - 160#
-            winMaxY = rawCheck(2).Y + 420#
+            If v.StairType = CSA_TYPE_SINGLE_FLIGHT Then
+                winMinX = m.minX - 140#
+                winMaxX = rawCheck(15).X + IIf(v.LowInnerBeamW > rawCheck(15).X, v.LowInnerBeamW - rawCheck(15).X, 0#) + 760#
+                winMinY = m.minY - 160#
+                winMaxY = rawCheck(2).Y + 420#
+            Else
+                winMinX = rawCheck(1).X - 650#
+                winMaxX = rawCheck(14).X + 680#
+                winMinY = rawCheck(22).Y - 160#
+                winMaxY = rawCheck(2).Y + 420#
+            End If
         Case "UPPER"
             winMinX = rawCheck(3).X - 720#
             winMaxX = rawCheck(3).X + 820#
@@ -337,12 +345,14 @@ Private Sub DrawSection24Canvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSASta
         End If
     Next i
 
-    ' 2. Polylines (concrete outline + RC steps + longitudinal rebar + magenta 19-CSA-Tie neck stirrups)
+    ' 2. Polylines (concrete outline + RC steps + 22-CSA-NC breaklines + rebar + magenta 19-CSA-Tie neck stirrups)
     For i = 0 To m.polyCount - 1
         If m.polys(i).layerName = CSA_LAYER_TIE Then
             colr = CLR_TIE: penW = 2
         ElseIf m.polys(i).layerName = CSA_LAYER_REBAR Then
             colr = CLR_REBAR: penW = 2
+        ElseIf m.polys(i).layerName = CSA_LAYER_CUT Then
+            colr = CLR_CUT: penW = 1
         Else
             colr = CLR_CONCRETE: penW = 2
         End If

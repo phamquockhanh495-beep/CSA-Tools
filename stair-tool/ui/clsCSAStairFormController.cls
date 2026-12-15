@@ -697,6 +697,7 @@ Private Sub ApplyLanguage()
     cboUpperJoint.AddItem CSA_Tr("UP_JOINT_BEAM")
     cboUpperJoint.ListIndex = prevUpJointIdx
 
+    UpdateFlightEnableState
     mUpdating = prevUpdating
 End Sub
 
@@ -1195,6 +1196,12 @@ Private Sub UpdateFlightEnableState()
     chkLowerLandDots.Enabled = (Not isSingle)
     cboLowerJoint.Enabled = (Not isSingle)
     txtStepTread.Enabled = (cboTreadMode.ListIndex = 1)
+    If Not lblLandSlabs Is Nothing Then
+        lblLandSlabs.Caption = IIf(isSingle, CSA_Tr("LAND_SLABS_1F"), CSA_Tr("LAND_SLABS"))
+    End If
+    If Not lblLowBeamHdr Is Nothing Then
+        lblLowBeamHdr.Caption = IIf(isSingle, CSA_Tr("HDR_LOW_BEAM_1F"), CSA_Tr("HDR_LOW_BEAM"))
+    End If
 End Sub
 
 Private Sub SavePreferences(ByRef v As CSAStairInput)

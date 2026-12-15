@@ -250,7 +250,7 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'CalcNeckBox', 'BuildRoundedBox', 'QUARTER_BULGE',
                     'BuildStations', 'FindCalloutTargets', 'overall_width'):
             self.assertIn(sym, geom)
-        self.assertIn('If nh >= 200# Then', geom)
+        self.assertIn('If nh >= 150# Then', geom)
         self.assertIn('xBot = xTop + 15#', geom)
         self.assertIn('yHoriz = yUpBot + 20#', geom)
         self.assertIn('outerW >= (2# * cover + 15#)', geom)
@@ -511,6 +511,28 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'CSA_NormalizeDimStyleName("GB 25") = "CSA 25"',
                     'm.callouts(2).isRight = True', 'foundNeckTie = 1'):
             self.assertIn(sym, sec_tests)
+
+    def test_single_flight_wings_neck_width_150mm_and_tie_callout(self):
+        geom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
+        for sym in ('SingleFlightHasStarterBeam', 'SingleFlightWingLen',
+                    'SingleFlightWingBounds', 'BuildSingleFlightTopOutline',
+                    'BuildSingleFlightBottomOutline', 'AddBreaklinePoly',
+                    'CSA_LAYER_CUT', 'raw(15) = CSA_Pt(ao27, 0#)',
+                    'remHoriz = ancLen - availVert',
+                    'If nh >= 150# Then',
+                    'b.bottomY = raw(1).Y + 4#',
+                    'botShelfY = tieTargetY'):
+            self.assertIn(sym, geom)
+        # Neck stirrup must NEVER penetrate downward into lower slab (raw(20).Y)
+        self.assertNotIn('b.bottomY = raw(20).Y + inset', geom)
+
+        fp = (VBA / 'modCSAStairFormPreview.bas').read_text()
+        self.assertIn('CLR_CUT As Long', fp)
+        self.assertIn('m.polys(i).layerName = CSA_LAYER_CUT', fp)
+
+        ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
+        self.assertIn('CSA_Tr("LAND_SLABS_1F")', ctrl)
+        self.assertIn('CSA_Tr("HDR_LOW_BEAM_1F")', ctrl)
 
 
 if __name__ == '__main__':

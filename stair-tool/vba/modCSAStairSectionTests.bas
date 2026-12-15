@@ -21,7 +21,7 @@ End Sub
 
 Public Sub CSA_TestSectionParity()
     Dim v As CSAStairInput, raw(0 To 23) As CSAPt2D, m As CSASectionModel, issue As String
-    Dim i As Long, foundFlightStep As Boolean, foundNeckTie As Long, found4d8 As Boolean
+    Dim i As Long, foundFlightStep As Boolean, foundNeckTie As Long, found4d8 As Boolean, cutCount As Long
     Dim foundLowTotal As Boolean, foundUpTotal As Boolean
     Dim botPoly As CSASecPoly, topPoly As CSASecPoly, loBotPoly As CSASecPoly, loTopPoly As CSASecPoly
     Dim upBotPoly As CSASecPoly, upTopPoly As CSASecPoly
@@ -310,16 +310,21 @@ Public Sub CSA_TestSectionParity()
            m.polys(i).layerName = CSA_LAYER_TIE And _
            Abs(m.polys(i).bulges(1) - 0.414213562373095) < 0.0001 Then
             foundNeckTie = foundNeckTie + 1
+            RequireSec m.polys(i).ys(0) >= 0#, "Neck stirrup must sit strictly ABOVE lower slab (y >= 0)."
         End If
     Next i
     RequireSec foundNeckTie = 1, "Expected 1 rounded neck stirrup (LOWER neck only; upper disabled), got " & CStr(foundNeckTie)
     For i = 0 To m.calloutCount - 1
         If m.callouts(i).barSpecText = "4%%C8" Then found4d8 = True
+        If m.callouts(i).barSpecText = "%%C8a200" Then
+            RequireClose m.callouts(i).targetY, m.callouts(i).shelfY, 0.02, "Neck stirrup callout must be pure horizontal."
+            RequireSec m.callouts(i).targetY > 0#, "Neck stirrup callout must sit strictly above y = 0."
+        End If
     Next i
     RequireSec found4d8, "Missing 4%%C8 neck corner bar callout."
 
     ' 9. Single Flight (CSA_TYPE_SINGLE_FLIGHT) + Upstand upper outer beam (UpOuterBeamAlign="BOTTOM")
-    '    + GB->CSA DimStyle normalization
+    '    + 2-sided floor slab wings & 22-CSA-NC breaklines + GB->CSA DimStyle normalization
     RequireSec CSA_NormalizeDimStyleName("GB 25") = "CSA 25", "GB 25 must normalize to CSA 25."
     RequireSec CSA_NormalizeDimStyleName("GB50") = "CSA50", "GB50 must normalize to CSA50."
     v = CSA_DefaultInput()
@@ -348,16 +353,48 @@ Public Sub CSA_TestSectionParity()
         RequireSec m.dots(i).cy >= -v.InclinedSlab, "Single flight must not place lower landing dots."
     Next i
 
-    ' 9b. Single Flight anchored into lower floor slab (LowInnerBeamW = 0)
-    v.LowInnerBeamW = 0#
+    ' 9b. Single Flight WITH starter beam (250mm) + LowerSteps=1 (nh >= 150mm):
+    '     neck width MUST equal InclinedSlab (120mm, not beam width 250mm), 2 breaklines on 22-CSA-NC,
+    '     and automatic >=150mm neck stirrup strictly above y = 0.
+    v.LowerSteps = 1: v.InclinedSlab = 120#: v.LowerSlab = 120#
+    v.LowInnerBeamW = 250#: v.LowBeamDownstand = 400#: v.DrawNeckStirrups = False
+    RequireSec CSA_ComputeSection24Points(v, 0#, 0#, raw, issue), "1F starter beam neck failed: " & issue
+    RequireClose raw(14).X, 120#, 0.01, "1F neck width must equal InclinedSlab (120), not starter beam (250)."
+    RequireClose raw(15).Y, 0#, 0.01, "1F neck right face must meet beam/slab top at Y = 0."
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "1F starter beam + >=150mm neck preflight failed: " & issue
+    CSA_BuildSectionModel v, m
+    foundNeckTie = 0: cutCount = 0
+    For i = 0 To m.polyCount - 1
+        If m.polys(i).layerName = CSA_LAYER_TIE Then
+            foundNeckTie = foundNeckTie + 1
+            RequireSec m.polys(i).ys(0) >= 0#, "1F starter beam neck stirrup must stay above y = 0."
+        End If
+        If m.polys(i).layerName = CSA_LAYER_CUT Then cutCount = cutCount + 1
+    Next i
+    RequireSec foundNeckTie = 1, "1F neck >= 150mm must auto-draw 1 neck stirrup."
+    RequireSec cutCount = 2, "1F starter beam must draw 2 floor-slab wing breaklines on 22-CSA-NC."
+
+    ' 9c. Single Flight WITHOUT starter beam (floor slab 120mm < 360mm anchor):
+    '     auto-bends 90 deg horizontally into left/right slab wings, 2 breaklines on 22-CSA-NC,
+    '     and neck stirrup strictly above y = 0.
+    v.LowBeamDownstand = 0#
     RequireSec CSA_SupportLabel(v) = "Lower: Floor slab | Upper: Flush joint", "Single flight floor slab label mismatch."
-    RequireSec CSA_ValidateSectionPreflight(v, issue), "Single flight floor slab preflight failed: " & issue
+    RequireSec CSA_ValidateSectionPreflight(v, issue), "Single flight thin floor slab auto-bend preflight failed: " & issue
+    CSA_BuildSectionModel v, m
+    botPoly = m.polys(1)
+    topPoly = m.polys(2)
+    RequireClose topPoly.ys(0), -105#, 0.02, "1F FlTop horizontal bend Y must sit at -LowerSlab + cover (-105)."
+    RequireSec topPoly.xs(0) < -100#, "1F FlTop must auto-bend LEFT into left floor-slab wing."
+    RequireClose topPoly.xs(1), 15#, 0.02, "1F FlTop vertical leg X must match beam style (15)."
+    RequireClose botPoly.ys(0), -105#, 0.02, "1F FlBot horizontal bend Y must sit at -LowerSlab + cover (-105)."
+    RequireSec botPoly.xs(0) > 200#, "1F FlBot must auto-bend RIGHT into right floor-slab wing."
+    RequireClose botPoly.xs(1), 30#, 0.02, "1F FlBot vertical leg X must sit 15mm right of FlTop (30)."
 
     CSA_SetLanguage prevLang
     MsgBox "100% UI Section & Joint Detailing parity tests PASSED!" & vbCrLf & _
-           "- Lower-neck 4-bar anchorage verified; upper stepped neck & upper neck stirrup disabled" & vbCrLf & _
-           "- Single-Flight section (starter beam & floor slab) + Top/Bottom-flush outer beams verified" & vbCrLf & _
-           "- Symmetric landing callouts, Auto/Fixed tread, CSA DimStyle & bilingual EN/VI verified", _
+           "- 1F 2-sided floor slab wings + 22-CSA-NC breaklines + thin-slab auto-bend verified" & vbCrLf & _
+           "- 1F neck width = inclined slab & >= 150 mm neck stirrup strictly above y = 0 verified" & vbCrLf & _
+           "- Horizontal stirrup callout tick, upstand beams, Auto/Fixed tread & CSA DimStyle verified", _
            vbInformation, "CSA Section Parity Test"
     Exit Sub
 

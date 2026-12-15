@@ -159,6 +159,35 @@ Private Function IsSingleFlight(ByRef v As CSAStairInput) As Boolean
     IsSingleFlight = (v.StairType = CSA_TYPE_SINGLE_FLIGHT)
 End Function
 
+Private Function SingleFlightHasStarterBeam(ByRef v As CSAStairInput) As Boolean
+    SingleFlightHasStarterBeam = (IsSingleFlight(v) And v.LowInnerBeamW > 0.5 And _
+                                  EffectiveBeamDrop(v.LowBeamDownstand, v.LowerSlab) > 0.5)
+End Function
+
+Private Function SingleFlightWingLen(ByRef v As CSAStairInput) As Double
+    ' Horizontal length of both left & right lower floor-slab wings for Single-Flight stairs.
+    ' Automatically widens if a thin lower floor slab requires a longer horizontal anchor bend.
+    Dim wing As Double, bD As Double, bSp As Double, tD As Double, tSp As Double
+    Dim tmpClean As String, maxD As Double, ancMult As Double, reqAnc As Double, remH As Double
+    wing = 550#
+    If Not SingleFlightHasStarterBeam(v) Then
+        maxD = 12#
+        If CSA_ParseBar(v.FlightBotBar, bD, bSp, tmpClean) Then
+            If bD > maxD Then maxD = bD
+        End If
+        If CSA_ParseBar(v.FlightTopBar, tD, tSp, tmpClean) Then
+            If tD > maxD Then maxD = tD
+        End If
+        ancMult = IIf(v.AnchorFactor > 0#, v.AnchorFactor, 30#)
+        reqAnc = maxD * ancMult
+        remH = reqAnc - (v.LowerSlab - v.CoverMm)
+        If remH > 0# Then
+            If remH + 220# > wing Then wing = remH + 220#
+        End If
+    End If
+    SingleFlightWingLen = wing
+End Function
+
 Private Function IsLowerOuterUpstand(ByRef v As CSAStairInput) As Boolean
     IsLowerOuterUpstand = (Not IsSingleFlight(v)) And _
                           (UCase$(Trim$(v.LowOuterBeamAlign)) = "BOTTOM") And _
@@ -200,7 +229,8 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
                                            ByRef raw() As CSAPt2D, _
                                            ByRef issue As String) As Boolean
     ' Closed-form 24-point concrete outline generator (100% UI-driven).
-    ' Supports 2-flight/3-flight landings, Single-Flight (starter beam or lower floor slab),
+    ' Supports 2-flight/3-flight landings, Single-Flight (starter beam or lower floor slab
+    ' with 2-sided slab wings and neck width = exact inclined slab thickness),
     ' and both Downstand (TOP-flush) and Upstand (BOTTOM-flush) outer beams.
     Dim riseMm As Double, av21 As Double, u30 As Double, bi25 As Double
     Dim l1 As Double, l2 As Double, l3 As Double
@@ -210,7 +240,7 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
     Dim alpha As Double, sinA As Double, dxOff As Double
     Dim cc4 As Double, cd4 As Double, cc5 As Double, cd5 As Double
     Dim ce20Pt As CSAPt2D, ce23Pt As CSAPt2D, cg3Pt As CSAPt2D
-    Dim ce9Pt As CSAPt2D, ce12Pt As CSAPt2D, ce15Pt As CSAPt2D, cg1Pt As CSAPt2D
+    Dim ce9Pt As CSAPt2D, ce12Pt As CSAPt2D, ce15Pt As CSAPt2D, ceY0Pt As CSAPt2D, cg1Pt As CSAPt2D
     Dim p15x As Double, p9x As Double, i As Long
     Dim maxBeamRight As Double, isSingle As Boolean, lowUpstand As Boolean, upUpstand As Boolean
 
@@ -282,11 +312,9 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
     End If
 
     If isSingle Then
-        g36 = 0#: j36 = 0#
-        If r36 > 0.5 And d33 > 0.5 Then
-            l1 = 0# ' Flight starts directly over lower starter beam [0, r36]
-        Else
-            l1 = 450# ' Lower floor-slab starter zone for beamless single-flight anchorage
+        ' Single-Flight stair foot always starts at X = 0 (floor slab wings extend left & right in outline).
+        l1 = 0#: g36 = 0#: j36 = 0#
+        If Not (r36 > 0.5 And d33 > 0.5) Then
             r36 = 0#: d33 = 0#
         End If
     Else
@@ -380,37 +408,23 @@ Public Function CSA_ComputeSection24Points(ByRef v As CSAStairInput, _
         Exit Function
     End If
 
-    If isSingle And r36 > 0.5 And d33 > 0.5 Then
-        ' Single-Flight resting directly on starter beam [0, r36] x [-d31 - d33, 0]
-        If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, r36, -d31, r36, -d31 + 1000#, ce9Pt) Then
+    If isSingle Then
+        ' Single-Flight neck width ALWAYS equals inclined slab thickness ao27 (not starter beam width r36).
+        ' Right vertical neck face drops straight down at X = ao27 onto floor/beam top Y = 0.
+        If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, ao27, 0#, ao27, 1000#, ce15Pt) Then
             issue = CSA_Tr("ERR_SOLVE_SOFFIT")
             Exit Function
         End If
-        If u30 = 0# Then
-            If ce9Pt.Y >= -d31 Then
-                raw(16) = CSA_Pt(r36, -d31)
-                raw(15) = ce9Pt
-                raw(14) = ce9Pt
-            Else
-                raw(16) = ce9Pt
-                raw(15) = ce9Pt
-                raw(14) = ce9Pt
-            End If
+        If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, 0#, 0#, 1000#, 0#, ceY0Pt) Then
+            issue = CSA_Tr("ERR_SOLVE_SOFFIT")
+            Exit Function
+        End If
+        If u30 > 0# And ce15Pt.Y > 0.5 Then
+            raw(14) = ce15Pt
+            raw(15) = CSA_Pt(ao27, 0#)
         Else
-            p15x = IIf(ao27 > r36, ao27, r36)
-            If Not CSA_LineIntersect(cc4, cd4, cc5, cd5, p15x, -d31, p15x, -d31 + 1000#, ce15Pt) Then
-                issue = CSA_Tr("ERR_SOLVE_SOFFIT")
-                Exit Function
-            End If
-            If p15x > r36 + 0.5 Then
-                raw(16) = CSA_Pt(r36, -d31)
-                raw(15) = CSA_Pt(p15x, -d31)
-                raw(14) = ce15Pt
-            Else
-                raw(16) = CSA_Pt(r36, -d31)
-                raw(15) = ce15Pt
-                raw(14) = ce15Pt
-            End If
+            raw(14) = ceY0Pt
+            raw(15) = ceY0Pt
         End If
     ElseIf r36 <= 0.5 Or d33 <= 0.5 Then
         ' Beamless lower joint: clean miter intersection between horizontal slab soffit and inclined soffit
@@ -831,6 +845,8 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     Dim lowB As CSABeamBox, upB As CSABeamBox, stepModeU As String
     Dim stepPoly As CSASecPoly, bStep As Double, hStep As Double, treadN As Long
     Dim isSingle As Boolean, lowDrop As Double, upDrop As Double
+    Dim sfTopPath As CSAPath2D, sfBotPath As CSAPath2D
+    Dim sfLeftX As Double, sfRightX As Double, dimMinX As Double
 
     If Not CSA_ComputeSection24Points(v, v.InsertX, v.InsertY, raw, geomErr) Then Exit Sub
     isSingle = IsSingleFlight(v)
@@ -854,8 +870,13 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     hScale = IIf(v.HatchScale > 0#, v.HatchScale, CSA_ParseScaleDenom(v.ScaleText) / 2#)
     m.hatchScale = hScale
 
-    ' 1. Closed concrete outline on 21-CSA-BD
-    AddPathPoly m, cleanPoly, CSA_LAYER_CONCRETE, True
+    ' 1. Concrete outline on 21-CSA-BD (Single-Flight uses open top/bottom wings closed by 22-CSA-NC breaklines)
+    If isSingle Then
+        BuildSingleFlightTopOutline raw, v, sfTopPath, sfLeftX, sfRightX
+        AddPathPoly m, sfTopPath, CSA_LAYER_CONCRETE, False
+    Else
+        AddPathPoly m, cleanPoly, CSA_LAYER_CONCRETE, True
+    End If
 
     ' 1b. Beam dashed rectangles + concrete hatch (05-CSA-Hatch, supports downstand & upstand outer beams)
     lowB = SupportBeam(raw, False)
@@ -896,8 +917,9 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
     ' 3. Dimensions (Overall width + Concrete detail dims + total beam height dims)
     If v.DrawDimensions Then
         If v.DrawOverallWidth Then
-            AddSecDim m, "overall_width", "H", minX, minY, maxX, minY, _
-                      (minX + maxX) * 0.5, minY - 2# * gap, ""
+            dimMinX = IIf(isSingle, raw(1).X, minX)
+            AddSecDim m, "overall_width", "H", dimMinX, minY, maxX, minY, _
+                      (dimMinX + maxX) * 0.5, minY - 2# * gap, ""
         End If
         stepText = ""
         If v.DrawStepCounts And v.FlightSteps > 0 Then
@@ -915,8 +937,8 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
 
     ' 4. Elevation horizontal guides (01-CSA-Grid) + Cao do blocks (11-CSA-Cao Do, scale 0.25)
     If v.DrawElevations Then
-        AddLevelGuide m, raw(0).X - 500#, raw(5).X + 500#, raw(0).Y, v.BottomElevation
-        AddLevelGuide m, raw(0).X - 500#, raw(5).X + 500#, raw(4).Y, v.TopElevation
+        AddLevelGuide m, minX - 400#, maxX + 500#, raw(0).Y, v.BottomElevation
+        AddLevelGuide m, minX - 400#, maxX + 500#, raw(4).Y, v.TopElevation
     End If
 
     ' 5. Complete Rebar detailing (2-flight, 3-flight, Single-Flight, downstand & upstand outer beams)
@@ -1003,7 +1025,8 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
             Next rIdx
         Next layerIdx
 
-        ' 5d. Optional / automatic (>=200mm) LOWER neck stirrups on 19-CSA-Tie + 4d8 corner bars.
+        ' 5d. Optional / automatic (>=150mm) LOWER neck stirrups on 19-CSA-Tie + 4d8 corner bars.
+        ' Stirrup & corner bars sit strictly ABOVE y = 0 (never inside lower slab or beam).
         ' Upper neck stirrups are never created (disabled per real stair construction practice).
         If NeckEnabled(raw, v, False) Then
             nBox = CalcNeckBox(raw, cover, False)
@@ -1014,12 +1037,13 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
             For k = 0 To 3
                 AddSecDot m, nDots(k).X, nDots(k).Y, 8#, CSA_LAYER_REBAR
             Next k
-            ' Lower neck: horizontal leaders to the RIGHT (open area beneath inclined slab)
-            ' #13 (tie stirrup) sits 210 mm below #14 (4d8 top-right dot) with clean equator touch.
-            botShelfY = nDots(2).Y - 210#
-            tieTargetY = botShelfY
-            If tieTargetY < nBox.bottomY + 25# Then tieTargetY = nBox.bottomY + 25#
-            If tieTargetY > nBox.topY - 25# Then tieTargetY = (nBox.bottomY + nBox.topY) * 0.5
+            ' Lower neck: pure 2-point horizontal leaders to the RIGHT, strictly above y = 0,
+            ' so AutoCAD's Architectural tick on the stirrup leg slants cleanly (\) per standard.
+            tieTargetY = nDots(2).Y - 165#
+            If tieTargetY < raw(1).Y + 95# Then tieTargetY = raw(1).Y + 95#
+            If tieTargetY > nBox.topY - 20# Then tieTargetY = nBox.topY - 20#
+            If tieTargetY < nBox.bottomY + 18# Then tieTargetY = (nBox.bottomY + nBox.topY) * 0.5
+            botShelfY = tieTargetY
             nTarget = CSA_Pt(nBox.rightX, tieTargetY)
             nShelf = CSA_Pt(nBox.rightX + 120#, botShelfY)
             AddCallout m, nTarget.X, nTarget.Y, nShelf.X, nShelf.Y, CStr(markNo), _
@@ -1031,6 +1055,14 @@ Private Sub BuildSection24(ByRef v As CSAStairInput, ByRef m As CSASectionModel)
                        CSA_FormatBarNotation("8a200", v.BarSymbol, 4), True, True
             markNo = markNo + 1
         End If
+    End If
+
+    ' 5e. Single-Flight bottom floor-slab/beam contour (21-CSA-BD) + 2 outer zig-zag breaklines (22-CSA-NC)
+    If isSingle Then
+        BuildSingleFlightBottomOutline raw, v, sfBotPath, sfLeftX, sfRightX
+        AddPathPoly m, sfBotPath, CSA_LAYER_CONCRETE, False
+        AddBreaklinePoly m, sfLeftX, raw(1).Y, raw(20).Y, CSA_LAYER_CUT
+        AddBreaklinePoly m, sfRightX, raw(1).Y, raw(20).Y, CSA_LAYER_CUT
     End If
 
     ' 6. Optional stair steps sitting directly on the inclined slab top line raw(2)->raw(3):
@@ -1074,7 +1106,7 @@ Private Sub AddSection15DetailDims(ByRef m As CSASectionModel, ByRef v As CSASta
                                    ByVal gap As Double, ByVal stepText As String)
     Dim upperY As Double, p As CSAPt2D, q As CSAPt2D, midPt As CSAPt2D
     Dim isSingle As Boolean, lowUpstand As Boolean, upUpstand As Boolean
-    Dim lowDrop As Double, upDrop As Double, lowB As CSABeamBox
+    Dim lowDrop As Double, upDrop As Double, lowB As CSABeamBox, slabDimX As Double
     isSingle = IsSingleFlight(v)
     lowUpstand = IsLowerOuterUpstand(v)
     upUpstand = IsUpperOuterUpstand(v)
@@ -1087,8 +1119,9 @@ Private Sub AddSection15DetailDims(ByRef m As CSASectionModel, ByRef v As CSASta
     End If
     AddSecDim m, "flight_run", "H", raw(1).X, raw(1).Y, raw(3).X, raw(3).Y, minX, maxY + 775#, stepText
     AddSecDim m, "upper_landing", "H", raw(3).X, raw(3).Y, raw(5).X, raw(5).Y, minX, maxY + 775#, ""
-    AddSecDim m, "floor_rise", "V", raw(0).X, raw(0).Y, raw(4).X, raw(4).Y, minX - 3# * gap, maxY, ""
-    AddSecDim m, "lower_slab", "V", raw(20).X, raw(20).Y, raw(0).X, raw(0).Y, minX - gap, minY, ""
+    slabDimX = IIf(isSingle, minX, raw(20).X)
+    AddSecDim m, "floor_rise", "V", slabDimX, raw(0).Y, raw(4).X, raw(4).Y, minX - 3# * gap, maxY, ""
+    AddSecDim m, "lower_slab", "V", slabDimX, raw(20).Y, slabDimX, raw(0).Y, minX - gap, minY, ""
 
     If isSingle Then
         If lowB.exists Then
@@ -1148,10 +1181,105 @@ Private Sub BuildRawPath(ByRef raw() As CSAPt2D, ByRef outPath As CSAPath2D)
     Next i
 End Sub
 
+Private Sub SingleFlightWingBounds(ByRef raw() As CSAPt2D, ByRef v As CSAStairInput, _
+                                   ByRef outLeftX As Double, ByRef outRightX As Double)
+    Dim wing As Double, baseR As Double, lowB As CSABeamBox
+    wing = SingleFlightWingLen(v)
+    outLeftX = raw(1).X - wing
+    baseR = raw(15).X
+    lowB = SupportBeam(raw, False)
+    If lowB.exists And lowB.rightX > baseR Then baseR = lowB.rightX
+    outRightX = baseR + wing
+End Sub
+
+Private Sub BuildSingleFlightTopOutline(ByRef raw() As CSAPt2D, ByRef v As CSAStairInput, _
+                                        ByRef outPath As CSAPath2D, _
+                                        ByRef outLeftX As Double, ByRef outRightX As Double)
+    ' Open top/flight/upper-landing concrete contour for Single-Flight stairs:
+    ' starts at left floor-slab breakline, goes up flight & upper landing, down soffit & neck,
+    ' and exits along right floor-slab top to the right breakline.
+    Dim i As Long, upUp As Boolean, upRise As Double
+    upUp = IsUpperOuterUpstand(v)
+    upRise = EffectiveBeamDrop(v.UpBeamDownstand, v.UpperSlab)
+    SingleFlightWingBounds raw, v, outLeftX, outRightX
+
+    CSA_PathReset outPath
+    CSA_PathPush outPath, CSA_Pt(outLeftX, raw(1).Y)
+    For i = 1 To 4
+        CSA_PathPush outPath, raw(i)
+    Next i
+    If upUp Then
+        CSA_PathPush outPath, CSA_Pt(raw(5).X - v.UpOuterBeamW, raw(5).Y)
+        CSA_PathPush outPath, CSA_Pt(raw(5).X - v.UpOuterBeamW, raw(5).Y + upRise)
+        CSA_PathPush outPath, CSA_Pt(raw(5).X, raw(5).Y + upRise)
+    Else
+        CSA_PathPush outPath, raw(5)
+    End If
+    For i = 6 To 15
+        CSA_PathPush outPath, raw(i)
+    Next i
+    CSA_PathPush outPath, CSA_Pt(outRightX, raw(1).Y)
+End Sub
+
+Private Sub BuildSingleFlightBottomOutline(ByRef raw() As CSAPt2D, ByRef v As CSAStairInput, _
+                                           ByRef outPath As CSAPath2D, _
+                                           ByRef outLeftX As Double, ByRef outRightX As Double)
+    ' Open bottom floor-slab (and optional starter-beam) concrete contour for Single-Flight stairs,
+    ' running from right floor-slab breakline back to left floor-slab breakline.
+    Dim lowB As CSABeamBox
+    SingleFlightWingBounds raw, v, outLeftX, outRightX
+    lowB = SupportBeam(raw, False)
+
+    CSA_PathReset outPath
+    CSA_PathPush outPath, CSA_Pt(outRightX, raw(20).Y)
+    If lowB.exists Then
+        CSA_PathPush outPath, CSA_Pt(lowB.rightX, raw(20).Y)
+        CSA_PathPush outPath, CSA_Pt(lowB.rightX, lowB.bottomY)
+        CSA_PathPush outPath, CSA_Pt(lowB.leftX, lowB.bottomY)
+        CSA_PathPush outPath, CSA_Pt(lowB.leftX, raw(20).Y)
+    End If
+    CSA_PathPush outPath, CSA_Pt(outLeftX, raw(20).Y)
+End Sub
+
+Private Sub AddBreaklinePoly(ByRef m As CSASectionModel, ByVal xPos As Double, _
+                             ByVal yTop As Double, ByVal yBot As Double, ByVal layerName As String)
+    ' Standard CAD zig-zag section breakline (net cat) closing an open floor-slab wing on 22-CSA-NC.
+    Dim p As CSASecPoly, slabH As Double, ext As Double, midY As Double
+    Dim zigH As Double, zigW As Double
+    slabH = Abs(yTop - yBot)
+    ext = slabH * 0.25
+    If ext < 60# Then ext = 60#
+    midY = (yTop + yBot) * 0.5
+    zigH = slabH * 0.16
+    If zigH < 24# Then zigH = 24#
+    If zigH > 45# Then zigH = 45#
+    zigW = 55#
+
+    InitPoly p, layerName, False
+    AddPolyPt p, xPos, yTop + ext
+    AddPolyPt p, xPos, midY + zigH
+    AddPolyPt p, xPos + zigW, midY + zigH * 0.35
+    AddPolyPt p, xPos - zigW, midY - zigH * 0.35
+    AddPolyPt p, xPos, midY - zigH
+    AddPolyPt p, xPos, yBot - ext
+    CommitPoly m, p
+End Sub
+
 Private Sub BuildConcreteOutline(ByRef raw() As CSAPt2D, ByRef v As CSAStairInput, ByRef outPath As CSAPath2D)
-    ' Builds the closed concrete outline from raw(0..23), seamlessly inserting
-    ' upstand outer-beam vertices above slab top when LowOuterBeamAlign or UpOuterBeamAlign = "BOTTOM".
+    ' Builds the closed concrete outline from raw(0..23) (used for bounds & rebar clearance).
+    ' Supports Single-Flight 2-sided floor slab wings + optional starter beam, and both
+    ' downstand (TOP) and upstand (BOTTOM) outer beams.
     Dim i As Long, lowUp As Boolean, upUp As Boolean, lowRise As Double, upRise As Double
+    Dim topP As CSAPath2D, botP As CSAPath2D, lx As Double, rx As Double
+    If IsSingleFlight(v) Then
+        BuildSingleFlightTopOutline raw, v, topP, lx, rx
+        BuildSingleFlightBottomOutline raw, v, botP, lx, rx
+        CSA_PathReset outPath
+        CSA_PathAppend outPath, topP, False
+        CSA_PathAppend outPath, botP, False
+        Exit Sub
+    End If
+
     lowUp = IsLowerOuterUpstand(v)
     upUp = IsUpperOuterUpstand(v)
     lowRise = EffectiveBeamDrop(v.LowBeamDownstand, v.LowerSlab)
@@ -1658,39 +1786,88 @@ Private Function BuildSingleFlightStarterEnd(ByRef raw() As CSAPt2D, ByRef poly 
                                              ByVal ancLen As Double, ByVal isTop As Boolean, _
                                              ByVal drawHooks As Boolean, ByVal fitToBeam As Boolean, _
                                              ByRef outPath As CSAPath2D) As Boolean
-    ' Single-Flight starter beam anchorage:
-    ' Both inclined flight bars (FlTop at xLeft + cover, FlBot at xLeft + cover + 15 mm) bend 90 deg
-    ' straight DOWN into the starter beam beneath the foot of the stair.
-    Dim beam As CSABeamBox, axis As CSASeg2D, bendPt As CSAPt2D, tipPt As CSAPt2D
-    Dim xTop As Double, xBot As Double, xVert As Double
+    ' Single-Flight lower anchorage (both WITH starter beam and WITHOUT starter beam / floor slab):
+    ' - Both inclined flight bars drop vertically along the LEFT face (FlTop at xLeft + cover,
+    '   FlBot 15 mm right at xLeft + cover + 15 mm), identical to beam detailing.
+    ' - WITH starter beam: drops straight DOWN into starter beam (clamped >= 50 mm above soffit when fitToBeam).
+    ' - WITHOUT starter beam (floor slab of thickness LowerSlab):
+    '   * If slab thickness is sufficient (LowerSlab - cover >= ancLen): drops straight DOWN to -ancLen.
+    '   * If slab thickness is NOT sufficient: automatically bends 90 deg HORIZONTALLY along floor slab bottom
+    '     cover (FlTop bends LEFT into left wing, FlBot bends RIGHT into right wing) so total embedment = ancLen.
+    Dim beam As CSABeamBox, axis As CSASeg2D, bendPt As CSAPt2D, cornerPt As CSAPt2D, tipPt As CSAPt2D
+    Dim xTop As Double, xBot As Double, xVert As Double, maxVertX As Double
     Dim targetY As Double, minBotClr As Double, minTipY As Double
+    Dim ySlabBot As Double, availVert As Double, remHoriz As Double, yHoriz As Double
 
     CSA_PathReset outPath
     beam = SupportBeam(raw, False)
     axis = FlightAxis(raw, cover, isTop)
-    xTop = beam.leftX + cover
+
+    xTop = raw(1).X + cover
     xBot = xTop + 15#
-    If xBot > beam.rightX - cover Then xBot = beam.rightX - cover
+    maxVertX = raw(14).X - cover
+    If beam.exists And (beam.rightX - cover) > maxVertX Then
+        If NeckHeight(raw, False) <= 0.5 Then maxVertX = beam.rightX - cover
+    End If
+    If xBot > maxVertX Then xBot = maxVertX
     xVert = IIf(isTop, xTop, xBot)
     If Not CSA_AtX(axis.A, axis.B, xVert, bendPt) Then Exit Function
 
-    targetY = raw(0).Y - ancLen
-    If targetY > bendPt.Y - 60# Then targetY = bendPt.Y - 60#
-    minBotClr = IIf(50# > cover, 50#, cover)
-    minTipY = beam.bottomY + minBotClr
-    If minTipY > bendPt.Y - 25# Then minTipY = beam.bottomY + cover
-    If fitToBeam Then
-        If targetY < minTipY Then targetY = minTipY
+    If beam.exists Then
+        targetY = raw(0).Y - ancLen
+        If targetY > bendPt.Y - 60# Then targetY = bendPt.Y - 60#
+        minBotClr = IIf(50# > cover, 50#, cover)
+        minTipY = beam.bottomY + minBotClr
+        If minTipY > bendPt.Y - 25# Then minTipY = beam.bottomY + cover
+        If fitToBeam Then
+            If targetY < minTipY Then targetY = minTipY
+        Else
+            If targetY < minTipY And (bendPt.Y - minTipY) >= ancLen Then
+                targetY = minTipY
+            End If
+        End If
+        tipPt = CSA_Pt(xVert, targetY)
+        If drawHooks Then CSA_PathPush outPath, HookPoint(bendPt, tipPt, diamMm, poly)
+        CSA_PathPush outPath, tipPt
+        CSA_PathPush outPath, bendPt
     Else
-        If targetY < minTipY And (bendPt.Y - minTipY) >= ancLen Then
-            targetY = minTipY
+        ySlabBot = raw(20).Y + cover
+        availVert = raw(0).Y - ySlabBot
+        If bendPt.Y <= ySlabBot + 15# And Not isTop Then
+            ' Flush single-flight (LowerSteps = 0) on thin floor slab: inclined bottom bar reaches
+            ' slab bottom cover before xBot -> bend smoothly LEFT along slab bottom + 15 mm.
+            yHoriz = ySlabBot + 15#
+            If yHoriz > raw(0).Y - cover Then yHoriz = ySlabBot
+            If Not CSA_AtY(axis.A, axis.B, yHoriz, bendPt) Then Exit Function
+            tipPt = CSA_Pt(bendPt.X - ancLen, yHoriz)
+            If drawHooks Then CSA_PathPush outPath, HookPoint(bendPt, tipPt, diamMm, poly)
+            CSA_PathPush outPath, tipPt
+            CSA_PathPush outPath, bendPt
+        ElseIf availVert >= ancLen - 0.5 Then
+            ' Floor slab thickness is sufficient for straight vertical anchorage
+            targetY = raw(0).Y - ancLen
+            If targetY < ySlabBot Then targetY = ySlabBot
+            If targetY > bendPt.Y - 60# Then targetY = bendPt.Y - 60#
+            tipPt = CSA_Pt(xVert, targetY)
+            If drawHooks Then CSA_PathPush outPath, HookPoint(bendPt, tipPt, diamMm, poly)
+            CSA_PathPush outPath, tipPt
+            CSA_PathPush outPath, bendPt
+        Else
+            ' Floor slab too thin for straight vertical anchor -> auto-bend 90 deg horizontally into slab wings
+            remHoriz = ancLen - availVert
+            If remHoriz < 60# Then remHoriz = 60#
+            cornerPt = CSA_Pt(xVert, ySlabBot)
+            If isTop Then
+                tipPt = CSA_Pt(xVert - remHoriz, ySlabBot)
+            Else
+                tipPt = CSA_Pt(xVert + remHoriz, ySlabBot)
+            End If
+            If drawHooks Then CSA_PathPush outPath, HookPoint(cornerPt, tipPt, diamMm, poly)
+            CSA_PathPush outPath, tipPt
+            CSA_PathPush outPath, cornerPt
+            CSA_PathPush outPath, bendPt
         End If
     End If
-
-    tipPt = CSA_Pt(xVert, targetY)
-    If drawHooks Then CSA_PathPush outPath, HookPoint(bendPt, tipPt, diamMm, poly)
-    CSA_PathPush outPath, tipPt
-    CSA_PathPush outPath, bendPt
     BuildSingleFlightStarterEnd = True
 End Function
 
@@ -1738,7 +1915,7 @@ Private Function BuildMainEnd(ByRef raw() As CSAPt2D, ByRef poly As CSAPath2D, _
             BuildMainEnd = True
         End If
     Else
-        If IsSingleFlight(v) And beam.exists Then
+        If IsSingleFlight(v) Then
             BuildMainEnd = BuildSingleFlightStarterEnd(raw, poly, cover, diamMm, ancLen, isTop, drawHooks, v.FitAnchorToBeam, outPath)
         ElseIf NeckHeight(raw, False) > 10# Then
             BuildMainEnd = BuildLowerNeckFlightEnd(raw, poly, cover, diamMm, ancLen, isTop, drawHooks, v.FitAnchorToBeam, outPath)
@@ -1913,26 +2090,29 @@ Private Function NeckHeight(ByRef raw() As CSAPt2D, ByVal upper As Boolean) As D
 End Function
 
 Private Function NeckEnabled(ByRef raw() As CSAPt2D, ByRef v As CSAStairInput, ByVal upper As Boolean) As Boolean
-    ' Lower neck only: automatic R4 stirrup + 4 corner bars whenever lower neck height >= 200 mm,
-    ' or optional toggle on unsupported lower neck > 100 mm. Upper neck stirrups are never created.
+    ' Lower neck only: automatic R4 stirrup + 4 corner bars whenever lower neck height >= 150 mm
+    ' (both Single-Flight and 2/3-Flight stairs), or optional toggle on unsupported lower neck > 100 mm.
+    ' Upper neck stirrups are never created.
     Dim b As CSABeamBox, nh As Double
     If upper Then Exit Function
     nh = NeckHeight(raw, False)
-    If nh >= 200# Then
-        NeckEnabled = True
-        Exit Function
+    If nh >= 150# Then
+        If raw(14).Y >= raw(1).Y + 28# Then
+            NeckEnabled = True
+            Exit Function
+        End If
     End If
     If Not v.DrawNeckStirrups Then Exit Function
     b = SupportBeam(raw, False)
-    NeckEnabled = (nh > 100# And Not b.exists)
+    NeckEnabled = (nh > 100# And Not b.exists And raw(14).Y >= raw(1).Y + 28#)
 End Function
 
 Private Function CalcNeckBox(ByRef raw() As CSAPt2D, ByVal cover As Double, _
                              ByVal upper As Boolean) As CSANeckBox
     ' R4 stirrup centerline offset = cover + 4 mm.
-    ' When a lower beam sits beneath a tall neck (>= 200 mm), wrap the protruding neck cleanly
-    ' above the lower landing slab.
-    Dim b As CSANeckBox, inset As Double, lowB As CSABeamBox
+    ' Lower neck stirrup & 4 corner bars ALWAYS sit strictly ABOVE lower slab/beam top (raw(1).Y + 4),
+    ' never penetrating downward into the lower slab or support beam.
+    Dim b As CSANeckBox, inset As Double
     inset = cover + 4#
     If upper Then
         b.leftX = raw(3).X + inset
@@ -1940,17 +2120,12 @@ Private Function CalcNeckBox(ByRef raw() As CSAPt2D, ByVal cover As Double, _
         b.rightX = raw(9).X - inset
         b.topY = raw(4).Y - inset
     Else
-        lowB = SupportBeam(raw, False)
         b.leftX = raw(1).X + inset
         b.rightX = raw(14).X - inset
-        If lowB.exists Then
-            b.bottomY = raw(1).Y + 4#
-        Else
-            b.bottomY = raw(20).Y + inset
-        End If
+        b.bottomY = raw(1).Y + 4#
         b.topY = raw(2).Y - inset
         If raw(14).Y < b.topY Then b.topY = raw(14).Y
-        If b.topY < b.bottomY + 24# Then b.topY = raw(2).Y - inset
+        If b.topY < b.bottomY + 24# Then b.topY = b.bottomY + 24#
     End If
     CalcNeckBox = b
 End Function
