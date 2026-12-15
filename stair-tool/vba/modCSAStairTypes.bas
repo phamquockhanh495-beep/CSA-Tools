@@ -23,11 +23,14 @@ Public Const CSA_FINAL_APP As String = "CSA_STAIR_FINAL"
 ' Plan section-cut block ("MATCATSAN1"), native Leader scale, and printed scale-text height (2.5 mm)
 Public Const CSA_BLOCK_DOT As String = "CHAM THEP"
 Public Const CSA_BLOCK_MATCAT As String = "MATCATSAN1"
+Public Const CSA_BLOCK_GRID_BUBBLE As String = "KH"
 Public Const CSA_DOT_BLOCK_SCALE As Double = 0.65#
 Public Const CSA_BEAM_DOT_BLOCK_SCALE As Double = 0.85#
 Public Const CSA_DOT_OFFSET_MM As Double = 10#
 Public Const CSA_LEADER_SCALE As Double = 0.25#
 Public Const CSA_SCALE_PAPER_TEXT_MM As Double = 2.5#
+Public Const CSA_GRID_TEXT_PAPER_MM As Double = 3.5#
+Public Const CSA_PLAN_SYM_SCALE_MULT As Double = 1.4#
 
 Public Const CSA_VIEW_SECTION As String = "SECTION"
 Public Const CSA_VIEW_PLAN As String = "PLAN"
@@ -112,6 +115,7 @@ Public Type CSAStairInput
     DrawSectionSymbol As Boolean
     DrawStepCounts As Boolean
     DrawSectionGrids As Boolean   ' True = draw vertical grid axes on Section & tie bottom overall dim
+    HideSectionBeamDims As Boolean ' True = skip beam width & height dims on Section (DT beams)
     SupportSummary As String
 
     ' Rebar detailing parameters (100% configured on UI)
@@ -280,7 +284,7 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.UpBeamDownstand = 500#
     v.UpOuterBeamAlign = "TOP"
 
-    ' Plan view defaults synced with FloorHeight = 2200 (14 risers = 7 + 7)
+    ' Plan view defaults synced 1:1 with Section FlightSteps per flight
     v.FlightWidthMm = 1260#
     v.LandingWidthMm = 2200#
     v.Width = v.FlightWidthMm
@@ -291,8 +295,8 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.WellGap = 200#
     v.SupportWidth = v.LowOuterBeamW
     v.Slab = v.InclinedSlab
-    v.Flight1Risers = 7
-    v.Flight2Risers = 7
+    v.Flight1Risers = v.FlightSteps
+    v.Flight2Risers = v.FlightSteps
     v.Flight3Risers = 0
     v.PlanStepNumMode = "ALL"
     v.PlanShowHiddenSteps = True
@@ -314,6 +318,7 @@ Public Function CSA_DefaultInput() As CSAStairInput
     v.DrawSectionSymbol = True
     v.DrawStepCounts = True
     v.DrawSectionGrids = True
+    v.HideSectionBeamDims = False
     v.SupportSummary = "Lower: Beam (Crossed) | Upper: Beam"
 
     ' Rebar detailing defaults
@@ -357,27 +362,271 @@ Public Function CSA_TotalRisers(ByRef v As CSAStairInput) As Long
 End Function
 
 Public Sub CSA_DistributeRisers(ByRef v As CSAStairInput)
-    Dim total As Long
-    If v.Riser <= 0# Or v.FloorHeight <= 0# Then Exit Sub
-    total = CLng(Int(v.FloorHeight / v.Riser + 0.5))
-    If total < 1 Then total = 1
+    ' On DST Section, FlightSteps represents the step count of ONE inclined flight.
+    ' Sync Plan View Flight 1 / 2 / 3 risers directly with FlightSteps per flight.
+    Dim flSteps As Long
+    If v.FlightSteps > 0 Then
+        flSteps = v.FlightSteps
+    ElseIf v.Riser > 0# And v.FloorHeight > 0# Then
+        flSteps = CLng(Int(v.FloorHeight / v.Riser + 0.5))
+    Else
+        flSteps = 10
+    End If
+    If flSteps < 1 Then flSteps = 1
     Select Case v.StairType
         Case CSA_TYPE_SINGLE_FLIGHT
-            v.Flight1Risers = total
+            v.Flight1Risers = flSteps
             v.Flight2Risers = 0
             v.Flight3Risers = 0
         Case CSA_TYPE_THREE_FLIGHT
-            v.Flight1Risers = CLng(Int(total / 3#))
-            If v.Flight1Risers < 1 Then v.Flight1Risers = 1
-            v.Flight2Risers = CLng(Int((total - v.Flight1Risers) / 2#))
-            If v.Flight2Risers < 1 Then v.Flight2Risers = 1
-            v.Flight3Risers = total - v.Flight1Risers - v.Flight2Risers
-            If v.Flight3Risers < 1 Then v.Flight3Risers = 1
+            v.Flight1Risers = flSteps
+            v.Flight2Risers = IIf(flSteps \ 2 >= 2, flSteps \ 2, 2)
+            v.Flight3Risers = flSteps
         Case Else
-            v.Flight1Risers = CLng(Int(total / 2#))
-            If v.Flight1Risers < 1 Then v.Flight1Risers = 1
-            v.Flight2Risers = total - v.Flight1Risers
-            If v.Flight2Risers < 1 Then v.Flight2Risers = 1
+            v.Flight1Risers = flSteps
+            v.Flight2Risers = flSteps
             v.Flight3Risers = 0
     End Select
 End Sub
+
+Public Sub CSA_SaveUserSettings(ByRef v As CSAStairInput)
+    ' Persists all user-edited parameters across sessions using VBA Registry storage.
+    Const APP_KEY As String = "CSA_StairTool"
+    Const SEC_KEY As String = "LastState"
+    On Error Resume Next
+    SaveSetting APP_KEY, SEC_KEY, "HasSaved", "1"
+    SaveSetting APP_KEY, SEC_KEY, "StairName", v.StairName
+    SaveSetting APP_KEY, SEC_KEY, "StairType", v.StairType
+    SaveSetting APP_KEY, SEC_KEY, "SectionMark", v.SectionMark
+    SaveSetting APP_KEY, SEC_KEY, "BottomElevation", CSA_FormatMTextNum(v.BottomElevation)
+    SaveSetting APP_KEY, SEC_KEY, "TopElevation", CSA_FormatMTextNum(v.TopElevation)
+    SaveSetting APP_KEY, SEC_KEY, "ScaleText", v.ScaleText
+    SaveSetting APP_KEY, SEC_KEY, "DimStyleName", v.DimStyleName
+    SaveSetting APP_KEY, SEC_KEY, "StartDirection", v.StartDirection
+    SaveSetting APP_KEY, SEC_KEY, "LowerLandingLen", CSA_FormatMTextNum(v.LowerLandingLen)
+    SaveSetting APP_KEY, SEC_KEY, "FlightRunLen", CSA_FormatMTextNum(v.FlightRunLen)
+    SaveSetting APP_KEY, SEC_KEY, "UpperLandingLen", CSA_FormatMTextNum(v.UpperLandingLen)
+    SaveSetting APP_KEY, SEC_KEY, "LowerSteps", CStr(v.LowerSteps)
+    SaveSetting APP_KEY, SEC_KEY, "FlightSteps", CStr(v.FlightSteps)
+    SaveSetting APP_KEY, SEC_KEY, "TreadMode", v.TreadMode
+    SaveSetting APP_KEY, SEC_KEY, "Tread", CSA_FormatMTextNum(v.Tread)
+    SaveSetting APP_KEY, SEC_KEY, "InclinedSlab", CSA_FormatMTextNum(v.InclinedSlab)
+    SaveSetting APP_KEY, SEC_KEY, "LowerSlab", CSA_FormatMTextNum(v.LowerSlab)
+    SaveSetting APP_KEY, SEC_KEY, "UpperSlab", CSA_FormatMTextNum(v.UpperSlab)
+    SaveSetting APP_KEY, SEC_KEY, "LowOuterBeamW", CSA_FormatMTextNum(v.LowOuterBeamW)
+    SaveSetting APP_KEY, SEC_KEY, "LowBeamClearSpan", CSA_FormatMTextNum(v.LowBeamClearSpan)
+    SaveSetting APP_KEY, SEC_KEY, "LowInnerBeamW", CSA_FormatMTextNum(v.LowInnerBeamW)
+    SaveSetting APP_KEY, SEC_KEY, "LowBeamDownstand", CSA_FormatMTextNum(v.LowBeamDownstand)
+    SaveSetting APP_KEY, SEC_KEY, "LowOuterBeamAlign", v.LowOuterBeamAlign
+    SaveSetting APP_KEY, SEC_KEY, "UpInnerBeamW", CSA_FormatMTextNum(v.UpInnerBeamW)
+    SaveSetting APP_KEY, SEC_KEY, "UpOuterBeamW", CSA_FormatMTextNum(v.UpOuterBeamW)
+    SaveSetting APP_KEY, SEC_KEY, "UpBeamDownstand", CSA_FormatMTextNum(v.UpBeamDownstand)
+    SaveSetting APP_KEY, SEC_KEY, "UpOuterBeamAlign", v.UpOuterBeamAlign
+    SaveSetting APP_KEY, SEC_KEY, "FlightWidthMm", CSA_FormatMTextNum(v.FlightWidthMm)
+    SaveSetting APP_KEY, SEC_KEY, "LandingWidthMm", CSA_FormatMTextNum(v.LandingWidthMm)
+    SaveSetting APP_KEY, SEC_KEY, "Landing", CSA_FormatMTextNum(v.Landing)
+    SaveSetting APP_KEY, SEC_KEY, "WellGap", CSA_FormatMTextNum(v.WellGap)
+    SaveSetting APP_KEY, SEC_KEY, "Flight1Risers", CStr(v.Flight1Risers)
+    SaveSetting APP_KEY, SEC_KEY, "Flight2Risers", CStr(v.Flight2Risers)
+    SaveSetting APP_KEY, SEC_KEY, "Flight3Risers", CStr(v.Flight3Risers)
+    SaveSetting APP_KEY, SEC_KEY, "PlanStepNumMode", v.PlanStepNumMode
+    SaveSetting APP_KEY, SEC_KEY, "PlanShowHiddenSteps", IIf(v.PlanShowHiddenSteps, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "PlanPickGridAxes", IIf(v.PlanPickGridAxes, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "PlanWallThicknessMm", CSA_FormatMTextNum(v.PlanWallThicknessMm)
+    SaveSetting APP_KEY, SEC_KEY, "DrawDimensions", IIf(v.DrawDimensions, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "PreviewRebar", IIf(v.PreviewRebar, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "CreateLayers", IIf(v.CreateLayers, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "TitleHeightMm", CSA_FormatMTextNum(v.TitleHeightMm)
+    SaveSetting APP_KEY, SEC_KEY, "DimSpacingMm", CSA_FormatMTextNum(v.DimSpacingMm)
+    SaveSetting APP_KEY, SEC_KEY, "DotBlankSizeMm", CSA_FormatMTextNum(v.DotBlankSizeMm)
+    SaveSetting APP_KEY, SEC_KEY, "TickSizeMm", CSA_FormatMTextNum(v.TickSizeMm)
+    SaveSetting APP_KEY, SEC_KEY, "DrawOverallWidth", IIf(v.DrawOverallWidth, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "DrawConcreteDetails", IIf(v.DrawConcreteDetails, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "DrawElevations", IIf(v.DrawElevations, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "DrawSectionSymbol", IIf(v.DrawSectionSymbol, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "DrawStepCounts", IIf(v.DrawStepCounts, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "DrawSectionGrids", IIf(v.DrawSectionGrids, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "HideSectionBeamDims", IIf(v.HideSectionBeamDims, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "DrawBeamSections", IIf(v.DrawBeamSections, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "CoverMm", CSA_FormatMTextNum(v.CoverMm)
+    SaveSetting APP_KEY, SEC_KEY, "LowerLandingBar", v.LowerLandingBar
+    SaveSetting APP_KEY, SEC_KEY, "UpperLandingBar", v.UpperLandingBar
+    SaveSetting APP_KEY, SEC_KEY, "FlightBotBar", v.FlightBotBar
+    SaveSetting APP_KEY, SEC_KEY, "FlightTopBar", v.FlightTopBar
+    SaveSetting APP_KEY, SEC_KEY, "DistBar", v.DistBar
+    SaveSetting APP_KEY, SEC_KEY, "NeckLongBar", v.NeckLongBar
+    SaveSetting APP_KEY, SEC_KEY, "NeckTieBar", v.NeckTieBar
+    SaveSetting APP_KEY, SEC_KEY, "RebarLayers", CStr(v.RebarLayers)
+    SaveSetting APP_KEY, SEC_KEY, "AnchorFactor", CSA_FormatMTextNum(v.AnchorFactor)
+    SaveSetting APP_KEY, SEC_KEY, "StartBarMark", CStr(v.StartBarMark)
+    SaveSetting APP_KEY, SEC_KEY, "MemberCount", CStr(v.MemberCount)
+    SaveSetting APP_KEY, SEC_KEY, "BarSymbol", v.BarSymbol
+    SaveSetting APP_KEY, SEC_KEY, "HasUpperLandingBars", IIf(v.HasUpperLandingBars, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "HasLowerLandingBars", IIf(v.HasLowerLandingBars, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "HasUpperLandingDots", IIf(v.HasUpperLandingDots, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "HasLowerLandingDots", IIf(v.HasLowerLandingDots, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "LowerJointMode", v.LowerJointMode
+    SaveSetting APP_KEY, SEC_KEY, "UpperJointMode", v.UpperJointMode
+    SaveSetting APP_KEY, SEC_KEY, "DrawEndHooks", IIf(v.DrawEndHooks, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "DrawNeckStirrups", IIf(v.DrawNeckStirrups, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "FitAnchorToBeam", IIf(v.FitAnchorToBeam, "1", "0")
+    SaveSetting APP_KEY, SEC_KEY, "StepDrawMode", v.StepDrawMode
+    SaveSetting APP_KEY, SEC_KEY, "HatchScale", CSA_FormatMTextNum(v.HatchScale)
+    Err.Clear
+    On Error GoTo 0
+End Sub
+
+Public Function CSA_LoadUserSettings(ByRef v As CSAStairInput) As Boolean
+    Const APP_KEY As String = "CSA_StairTool"
+    Const SEC_KEY As String = "LastState"
+    Dim flag As String
+    On Error Resume Next
+    flag = GetSetting(APP_KEY, SEC_KEY, "HasSaved", "")
+    If flag <> "1" Then
+        Err.Clear
+        Exit Function
+    End If
+    v.StairName = RegStr(APP_KEY, SEC_KEY, "StairName", v.StairName)
+    v.StairType = RegStr(APP_KEY, SEC_KEY, "StairType", v.StairType)
+    v.SectionMark = RegStr(APP_KEY, SEC_KEY, "SectionMark", v.SectionMark)
+    v.BottomElevation = RegDbl(APP_KEY, SEC_KEY, "BottomElevation", v.BottomElevation)
+    v.TopElevation = RegDbl(APP_KEY, SEC_KEY, "TopElevation", v.TopElevation)
+    v.FloorHeight = (v.TopElevation - v.BottomElevation) * 1000#
+    v.ScaleText = RegStr(APP_KEY, SEC_KEY, "ScaleText", v.ScaleText)
+    v.DimStyleName = RegStr(APP_KEY, SEC_KEY, "DimStyleName", v.DimStyleName)
+    v.StartDirection = RegStr(APP_KEY, SEC_KEY, "StartDirection", v.StartDirection)
+    v.LowerLandingLen = RegDbl(APP_KEY, SEC_KEY, "LowerLandingLen", v.LowerLandingLen)
+    v.FlightRunLen = RegDbl(APP_KEY, SEC_KEY, "FlightRunLen", v.FlightRunLen)
+    v.UpperLandingLen = RegDbl(APP_KEY, SEC_KEY, "UpperLandingLen", v.UpperLandingLen)
+    v.LowerSteps = RegLng(APP_KEY, SEC_KEY, "LowerSteps", v.LowerSteps)
+    v.FlightSteps = RegLng(APP_KEY, SEC_KEY, "FlightSteps", v.FlightSteps)
+    v.TreadMode = RegStr(APP_KEY, SEC_KEY, "TreadMode", v.TreadMode)
+    v.Tread = RegDbl(APP_KEY, SEC_KEY, "Tread", v.Tread)
+    v.InclinedSlab = RegDbl(APP_KEY, SEC_KEY, "InclinedSlab", v.InclinedSlab)
+    v.LowerSlab = RegDbl(APP_KEY, SEC_KEY, "LowerSlab", v.LowerSlab)
+    v.UpperSlab = RegDbl(APP_KEY, SEC_KEY, "UpperSlab", v.UpperSlab)
+    v.LowOuterBeamW = RegDbl(APP_KEY, SEC_KEY, "LowOuterBeamW", v.LowOuterBeamW)
+    v.LowBeamClearSpan = RegDbl(APP_KEY, SEC_KEY, "LowBeamClearSpan", v.LowBeamClearSpan)
+    v.LowInnerBeamW = RegDbl(APP_KEY, SEC_KEY, "LowInnerBeamW", v.LowInnerBeamW)
+    v.LowBeamDownstand = RegDbl(APP_KEY, SEC_KEY, "LowBeamDownstand", v.LowBeamDownstand)
+    v.LowOuterBeamAlign = RegStr(APP_KEY, SEC_KEY, "LowOuterBeamAlign", v.LowOuterBeamAlign)
+    v.UpInnerBeamW = RegDbl(APP_KEY, SEC_KEY, "UpInnerBeamW", v.UpInnerBeamW)
+    v.UpOuterBeamW = RegDbl(APP_KEY, SEC_KEY, "UpOuterBeamW", v.UpOuterBeamW)
+    v.UpBeamDownstand = RegDbl(APP_KEY, SEC_KEY, "UpBeamDownstand", v.UpBeamDownstand)
+    v.UpOuterBeamAlign = RegStr(APP_KEY, SEC_KEY, "UpOuterBeamAlign", v.UpOuterBeamAlign)
+    v.FlightWidthMm = RegDbl(APP_KEY, SEC_KEY, "FlightWidthMm", v.FlightWidthMm)
+    v.LandingWidthMm = RegDbl(APP_KEY, SEC_KEY, "LandingWidthMm", v.LandingWidthMm)
+    v.Width = v.FlightWidthMm
+    v.Slab = v.InclinedSlab
+    v.UpperLanding = v.UpperLandingLen
+    v.Landing = RegDbl(APP_KEY, SEC_KEY, "Landing", v.Landing)
+    v.WellGap = RegDbl(APP_KEY, SEC_KEY, "WellGap", v.WellGap)
+    v.Flight1Risers = RegLng(APP_KEY, SEC_KEY, "Flight1Risers", v.Flight1Risers)
+    v.Flight2Risers = RegLng(APP_KEY, SEC_KEY, "Flight2Risers", v.Flight2Risers)
+    v.Flight3Risers = RegLng(APP_KEY, SEC_KEY, "Flight3Risers", v.Flight3Risers)
+    v.PlanStepNumMode = RegStr(APP_KEY, SEC_KEY, "PlanStepNumMode", v.PlanStepNumMode)
+    v.PlanShowHiddenSteps = RegBool(APP_KEY, SEC_KEY, "PlanShowHiddenSteps", v.PlanShowHiddenSteps)
+    v.PlanCutBothEnds = False
+    v.PlanPickGridAxes = RegBool(APP_KEY, SEC_KEY, "PlanPickGridAxes", v.PlanPickGridAxes)
+    v.PlanWallThicknessMm = RegDbl(APP_KEY, SEC_KEY, "PlanWallThicknessMm", v.PlanWallThicknessMm)
+    v.DrawDimensions = RegBool(APP_KEY, SEC_KEY, "DrawDimensions", v.DrawDimensions)
+    v.PreviewRebar = RegBool(APP_KEY, SEC_KEY, "PreviewRebar", v.PreviewRebar)
+    v.CreateLayers = RegBool(APP_KEY, SEC_KEY, "CreateLayers", v.CreateLayers)
+    v.TitleHeightMm = RegDbl(APP_KEY, SEC_KEY, "TitleHeightMm", v.TitleHeightMm)
+    v.DimSpacingMm = RegDbl(APP_KEY, SEC_KEY, "DimSpacingMm", v.DimSpacingMm)
+    v.DotBlankSizeMm = RegDbl(APP_KEY, SEC_KEY, "DotBlankSizeMm", v.DotBlankSizeMm)
+    v.TickSizeMm = RegDbl(APP_KEY, SEC_KEY, "TickSizeMm", v.TickSizeMm)
+    v.DrawOverallWidth = RegBool(APP_KEY, SEC_KEY, "DrawOverallWidth", v.DrawOverallWidth)
+    v.DrawConcreteDetails = RegBool(APP_KEY, SEC_KEY, "DrawConcreteDetails", v.DrawConcreteDetails)
+    v.DrawElevations = RegBool(APP_KEY, SEC_KEY, "DrawElevations", v.DrawElevations)
+    v.DrawSectionSymbol = RegBool(APP_KEY, SEC_KEY, "DrawSectionSymbol", v.DrawSectionSymbol)
+    v.DrawStepCounts = RegBool(APP_KEY, SEC_KEY, "DrawStepCounts", v.DrawStepCounts)
+    v.DrawSectionGrids = RegBool(APP_KEY, SEC_KEY, "DrawSectionGrids", v.DrawSectionGrids)
+    v.HideSectionBeamDims = RegBool(APP_KEY, SEC_KEY, "HideSectionBeamDims", v.HideSectionBeamDims)
+    v.DrawBeamSections = RegBool(APP_KEY, SEC_KEY, "DrawBeamSections", v.DrawBeamSections)
+    v.CoverMm = RegDbl(APP_KEY, SEC_KEY, "CoverMm", v.CoverMm)
+    v.LowerLandingBar = RegStr(APP_KEY, SEC_KEY, "LowerLandingBar", v.LowerLandingBar)
+    v.UpperLandingBar = RegStr(APP_KEY, SEC_KEY, "UpperLandingBar", v.UpperLandingBar)
+    v.FlightBotBar = RegStr(APP_KEY, SEC_KEY, "FlightBotBar", v.FlightBotBar)
+    v.FlightTopBar = RegStr(APP_KEY, SEC_KEY, "FlightTopBar", v.FlightTopBar)
+    v.DistBar = RegStr(APP_KEY, SEC_KEY, "DistBar", v.DistBar)
+    v.NeckLongBar = RegStr(APP_KEY, SEC_KEY, "NeckLongBar", v.NeckLongBar)
+    v.NeckTieBar = RegStr(APP_KEY, SEC_KEY, "NeckTieBar", v.NeckTieBar)
+    v.RebarLayers = RegLng(APP_KEY, SEC_KEY, "RebarLayers", v.RebarLayers)
+    v.AnchorFactor = RegDbl(APP_KEY, SEC_KEY, "AnchorFactor", v.AnchorFactor)
+    v.StartBarMark = RegLng(APP_KEY, SEC_KEY, "StartBarMark", v.StartBarMark)
+    v.MemberCount = RegLng(APP_KEY, SEC_KEY, "MemberCount", v.MemberCount)
+    v.BarSymbol = RegStr(APP_KEY, SEC_KEY, "BarSymbol", v.BarSymbol)
+    v.HasUpperLandingBars = RegBool(APP_KEY, SEC_KEY, "HasUpperLandingBars", v.HasUpperLandingBars)
+    v.HasLowerLandingBars = RegBool(APP_KEY, SEC_KEY, "HasLowerLandingBars", v.HasLowerLandingBars)
+    v.HasUpperLandingDots = RegBool(APP_KEY, SEC_KEY, "HasUpperLandingDots", v.HasUpperLandingDots)
+    v.HasLowerLandingDots = RegBool(APP_KEY, SEC_KEY, "HasLowerLandingDots", v.HasLowerLandingDots)
+    v.LowerJointMode = RegStr(APP_KEY, SEC_KEY, "LowerJointMode", v.LowerJointMode)
+    v.UpperJointMode = RegStr(APP_KEY, SEC_KEY, "UpperJointMode", v.UpperJointMode)
+    v.DrawEndHooks = RegBool(APP_KEY, SEC_KEY, "DrawEndHooks", v.DrawEndHooks)
+    v.DrawNeckStirrups = RegBool(APP_KEY, SEC_KEY, "DrawNeckStirrups", v.DrawNeckStirrups)
+    v.FitAnchorToBeam = RegBool(APP_KEY, SEC_KEY, "FitAnchorToBeam", v.FitAnchorToBeam)
+    v.StepDrawMode = RegStr(APP_KEY, SEC_KEY, "StepDrawMode", v.StepDrawMode)
+    v.HatchScale = RegDbl(APP_KEY, SEC_KEY, "HatchScale", v.HatchScale)
+    If v.LowerSteps + v.FlightSteps > 0 And v.FloorHeight > 0# Then
+        v.Riser = v.FloorHeight / CDbl(v.LowerSteps + v.FlightSteps)
+    End If
+    Err.Clear
+    On Error GoTo 0
+    CSA_LoadUserSettings = True
+End Function
+
+Private Function RegStr(ByVal appK As String, ByVal secK As String, ByVal keyName As String, ByVal fallback As String) As String
+    Dim s As String
+    On Error Resume Next
+    s = GetSetting(appK, secK, keyName, fallback)
+    If Err.Number <> 0 Then s = fallback
+    Err.Clear
+    On Error GoTo 0
+    RegStr = s
+End Function
+
+Private Function RegDbl(ByVal appK As String, ByVal secK As String, ByVal keyName As String, ByVal fallback As Double) As Double
+    Dim s As String, num As Double
+    On Error Resume Next
+    s = Trim$(GetSetting(appK, secK, keyName, ""))
+    If Len(s) = 0 Then
+        RegDbl = fallback
+        Exit Function
+    End If
+    num = CDbl(Replace(s, ",", "."))
+    If Err.Number <> 0 Then num = fallback
+    Err.Clear
+    On Error GoTo 0
+    RegDbl = num
+End Function
+
+Private Function RegLng(ByVal appK As String, ByVal secK As String, ByVal keyName As String, ByVal fallback As Long) As Long
+    Dim s As String, num As Long
+    On Error Resume Next
+    s = Trim$(GetSetting(appK, secK, keyName, ""))
+    If Len(s) = 0 Then
+        RegLng = fallback
+        Exit Function
+    End If
+    num = CLng(s)
+    If Err.Number <> 0 Then num = fallback
+    Err.Clear
+    On Error GoTo 0
+    RegLng = num
+End Function
+
+Private Function RegBool(ByVal appK As String, ByVal secK As String, ByVal keyName As String, ByVal fallback As Boolean) As Boolean
+    Dim s As String
+    On Error Resume Next
+    s = Trim$(GetSetting(appK, secK, keyName, ""))
+    If s = "1" Then
+        RegBool = True
+    ElseIf s = "0" Then
+        RegBool = False
+    Else
+        RegBool = fallback
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function

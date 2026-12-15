@@ -35,7 +35,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     Dim m As CSASectionModel
     Dim doc As Object, space As Object, created As Collection
     Dim i As Long, targetLayer As String, allowCreate As Boolean
-    Dim hasCaoDo As Boolean, hasBarNote As Boolean
+    Dim hasCaoDo As Boolean, hasBarNote As Boolean, hasKhBlock As Boolean
     Dim hasDotBlock As Boolean, hasDimStyle As Boolean
     Dim arialStyle As String, dashedLt As String, appTag As String, dimStyleUse As String
     Dim dimTextH As Double, firstDim As Object, dObj As Object, gridLtScale As Double
@@ -73,6 +73,7 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
     hasCaoDo = SecBlockExists(doc, "Cao do")
     hasBarNote = SecBlockExists(doc, "CSA_Sohieu-KCthep")
     hasDotBlock = SecBlockExists(doc, CSA_BLOCK_DOT)
+    hasKhBlock = SecBlockExists(doc, CSA_BLOCK_GRID_BUBBLE)
     dimStyleUse = CSA_NormalizeDimStyleName(v.DimStyleName)
     hasDimStyle = CSA_EnsureDimStyle(doc, dimStyleUse)
     If Not hasDimStyle Then hasDimStyle = SecDimStyleExists(doc, dimStyleUse)
@@ -128,10 +129,10 @@ Public Sub CSA_DrawSectionModel(ByRef v As CSAStairInput, ByVal isPreview As Boo
         DrawSecLevel space, doc, m.levels(i), isPreview, hasCaoDo, gridLtScale, arialStyle, appTag, created
     Next i
 
-    ' 4b. Vertical structural grid axes synced from Plan View (01-CSA-Grid + grid bubble at bottom)
+    ' 4b. Vertical structural grid axes synced from Plan View (01-CSA-Grid + KH bubble @ scale/100)
     stage = "Grids: draw section vertical axes"
     For i = 0 To m.gridCount - 1
-        DrawSecGrid space, m.grids(i), isPreview, gridLtScale, arialStyle, appTag, created
+        DrawSecGrid space, m.grids(i), isPreview, hasKhBlock, gridLtScale, arialStyle, appTag, created
     Next i
 
     ' 5. Collect collision obstacles before rebar callouts (ModelSpace + planned rebar & dots)
@@ -566,15 +567,20 @@ Private Sub DrawSecLevel(ByVal space As Object, ByVal doc As Object, ByRef lv As
 End Sub
 
 Private Sub DrawSecGrid(ByVal space As Object, ByRef gd As CSASecGrid, _
-                        ByVal isPreview As Boolean, ByVal gridLtScale As Double, _
-                        ByVal arialStyle As String, ByVal appTag As String, _
-                        ByVal created As Collection)
+                        ByVal isPreview As Boolean, ByVal hasKhBlock As Boolean, _
+                        ByVal gridLtScale As Double, ByVal arialStyle As String, _
+                        ByVal appTag As String, ByVal created As Collection)
+    ' Draws vertical grid line on 01-CSA-Grid + native KH bubble block at bottom
+    ' (scale = scaleDenom / 100, TRUC attribute text height = 3.5 * scaleDenom = 87.5 mm @ 1/25).
     Dim gLayer As String, sLayer As String, lnObj As Object, circObj As Object, txtObj As Object
-    Dim bubbleR As Double, cy As Double, tickExt As Double, scMult As Double
+    Dim blkObj As Object, attrs As Variant, att As Variant
+    Dim bubbleR As Double, cy As Double, tickExt As Double, scMult As Double, scaleDenom As Double, attH As Double
     gLayer = IIf(isPreview, CSA_LAYER_PREVIEW, gd.layerName)
     sLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_SYMBOL)
-    scMult = IIf(gridLtScale > 0#, gridLtScale / 0.25, 1#)
+    scaleDenom = IIf(gridLtScale > 0#, gridLtScale * 100#, 25#)
+    scMult = scaleDenom / 25#
     If scMult < 0.5 Then scMult = 1#
+    attH = CSA_GRID_TEXT_PAPER_MM * scaleDenom
     bubbleR = 140# * scMult
     tickExt = 30# * scMult
     cy = gd.yBot - bubbleR
@@ -588,6 +594,27 @@ Private Sub DrawSecGrid(ByVal space As Object, ByRef gd As CSASecGrid, _
         On Error GoTo 0
     End If
 
+    If hasKhBlock And Not isPreview Then
+        Set blkObj = TryInsertSectionBlock(space, CSA_BLOCK_GRID_BUBBLE, sLayer, _
+                                           CSA_Point3D(gd.x, cy, 0#), gridLtScale, _
+                                           Array("TRUC"), Array(gd.label), appTag, created)
+        If Not blkObj Is Nothing Then
+            On Error Resume Next
+            If blkObj.HasAttributes Then
+                attrs = blkObj.GetAttributes
+                For Each att In attrs
+                    att.TextString = gd.label
+                    att.Height = attH
+                    att.Update
+                Next att
+            End If
+            blkObj.Update
+            Err.Clear
+            On Error GoTo 0
+            Exit Sub
+        End If
+    End If
+
     Set circObj = space.AddCircle(CSA_Point3D(gd.x, cy, 0#), bubbleR)
     TrackEntity circObj, sLayer, appTag, created
     Set lnObj = space.AddLine(CSA_Point3D(gd.x - bubbleR - tickExt, cy, 0#), CSA_Point3D(gd.x - bubbleR + 12# * scMult, cy, 0#))
@@ -599,7 +626,7 @@ Private Sub DrawSecGrid(ByVal space As Object, ByRef gd As CSASecGrid, _
     Set lnObj = space.AddLine(CSA_Point3D(gd.x, cy + bubbleR - 12# * scMult, 0#), CSA_Point3D(gd.x, cy + bubbleR + tickExt, 0#))
     TrackEntity lnObj, sLayer, appTag, created
 
-    Set txtObj = DrawSecTextAt(space, gd.x, cy, 105# * scMult, gd.label, sLayer, False, arialStyle, appTag, created)
+    Set txtObj = DrawSecTextAt(space, gd.x, cy, attH, gd.label, sLayer, False, arialStyle, appTag, created)
     If Not txtObj Is Nothing Then
         CenterObjectAt txtObj, gd.x, cy
         If Not isPreview Then
@@ -1630,7 +1657,7 @@ Private Sub DrawBeamCrossSection(ByVal space As Object, ByVal doc As Object, ByR
     On Error Resume Next
     mtxt.AttachmentPoint = 2 ' acAttachmentPointTopCenter
     mtxt.InsertionPoint = CSA_Point3D(bx + b * 0.5 + 160#, by - 360#, 0#)
-    mtxt.Height = 140#
+    mtxt.Height = 125# * (CSA_ParseScaleDenom(bd.scaleText) / 25#)
     If Len(arialStyle) > 0 Then mtxt.StyleName = arialStyle
     Err.Clear
     On Error GoTo 0

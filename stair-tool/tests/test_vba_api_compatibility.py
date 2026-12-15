@@ -571,50 +571,71 @@ class VbaApiCompatibilityTests(unittest.TestCase):
     def test_plan_v2_section_grids_beam_dot_085_and_red_scale_mtext(self):
         types_src = (VBA / 'modCSAStairTypes.bas').read_text()
         for sym in ('CSA_BLOCK_MATCAT As String = "MATCATSAN1"',
+                    'CSA_BLOCK_GRID_BUBBLE As String = "KH"',
                     'CSA_BEAM_DOT_BLOCK_SCALE As Double = 0.85#',
                     'CSA_SCALE_PAPER_TEXT_MM As Double = 2.5#',
+                    'CSA_GRID_TEXT_PAPER_MM As Double = 3.5#',
+                    'CSA_PLAN_SYM_SCALE_MULT As Double = 1.4#',
                     'Public Type CSAGridRef', 'gCSACachedSecGrids()',
                     'CSA_ScaleLineHeightMm', 'CSA_BuildTitleScaleMText',
                     r'\P\C1;\H', 'PlanStepNumMode As String',
-                    'PlanShowHiddenSteps As Boolean', 'PlanCutBothEnds As Boolean',
-                    'PlanPickGridAxes As Boolean', 'PlanWallThicknessMm As Double',
-                    'DrawSectionGrids As Boolean'):
+                    'PlanShowHiddenSteps As Boolean', 'PlanPickGridAxes As Boolean',
+                    'PlanWallThicknessMm As Double', 'DrawSectionGrids As Boolean',
+                    'HideSectionBeamDims As Boolean',
+                    'v.Flight1Risers = v.FlightSteps', 'v.Flight2Risers = v.FlightSteps',
+                    'Public Sub CSA_SaveUserSettings(', 'Public Function CSA_LoadUserSettings('):
             self.assertIn(sym, types_src)
 
         pgeom = (VBA / 'modCSAStairPlanGeom.bas').read_text()
-        for sym in ('Public Type CSAPlanGrid', 'BuildTwoFlightPlan',
+        for sym in ('Public Type CSAPlanGrid', 'Public Type CSAPlanArrow',
+                    'Public Type CSAPlanLevel', 'BuildTwoFlightPlan',
                     'BuildSingleFlightPlan', 'BuildThreeFlightPlan',
                     'AddAngledBreakline', 'AddSectionCut', 'FormatBeamLabel',
-                    '"DT1"', '"DT2"', '"DT3"', '"DT4"', 'FFL ',
-                    'CSA_Tr("CAD_STEPS_UNIT")', 'blkScale = scDenom / 100#'):
+                    '"DT1"', '"DT2"', '"DT3"', '"DT4"', '"ANSI32"',
+                    'ARROW_HALF_RAD As Double = 0.174532925199433',
+                    'AddFilledArrowHead', 'AddPlanLevel', 'yVisSplit', 'yVisL',
+                    'CSA_Tr("CAD_STEPS_UNIT")', 'symScale = gridScale * CSA_PLAN_SYM_SCALE_MULT'):
             self.assertIn(sym, pgeom)
+        # FFL text and lower-landing stair name removed in favor of Cao do blocks
+        self.assertNotIn('"FFL "', pgeom)
 
         pdraw = (VBA / 'modCSAStairPlanDraw.bas').read_text()
         for sym in ('PickPlanGridAxesFromCad', 'CSA_SetCachedSecGrids',
-                    'CSA_BLOCK_MATCAT', 'DrawSingleMatCatMarker',
-                    'DrawPlanDefpointsFrame', 'CSA_BuildTitleScaleMText',
-                    'ent.TextOverride = d.overrideText'):
+                    'CSA_BLOCK_MATCAT', 'CSA_BLOCK_GRID_BUBBLE',
+                    'DrawPlanLevelEntity', 'DrawArrowEntity',
+                    'TryCreatePlanHatch', 'EntityTransparency',
+                    'GetDynamicBlockProperties', 'tagU = "A"', 'tagU = "S-111"',
+                    'att.Height = attH', 'DrawPlanDefpointsFrame',
+                    'CSA_BuildTitleScaleMText', 'ent.TextOverride = d.overrideText'):
             self.assertIn(sym, pdraw)
 
         sgeom = (VBA / 'modCSAStairSectionGeom.bas').read_text()
         for sym in ('Public Type CSASecGrid', 'AddSecGrid',
-                    'gCSACachedSecGridCount', 'grid_off_left', 'grid_span_'):
+                    'gCSACachedSecGridCount', 'grid_off_left', 'grid_span_',
+                    'If Not v.HideSectionBeamDims Then'):
             self.assertIn(sym, sgeom)
 
         sdraw = (VBA / 'modCSAStairSectionDraw.bas').read_text()
-        for sym in ('Private Sub DrawSecGrid(', 'CSA_BEAM_DOT_BLOCK_SCALE',
-                    'rTie = 18#', 'CSA_BuildTitleScaleMText(titleLine',
+        for sym in ('Private Sub DrawSecGrid(', 'CSA_BLOCK_GRID_BUBBLE',
+                    'Array("TRUC")', 'att.Height = attH',
+                    'CSA_BEAM_DOT_BLOCK_SCALE', 'rTie = 18#',
+                    'mtxt.Height = 125# * (CSA_ParseScaleDenom(bd.scaleText) / 25#)',
+                    'CSA_BuildTitleScaleMText(titleLine',
                     'CSA_BuildTitleScaleMText(titleStr'):
             self.assertIn(sym, sdraw)
 
         fp = (VBA / 'modCSAStairFormPreview.bas').read_text()
-        for sym in ('For i = 0 To m.gridCount - 1', 'CSA_BuildPlanModel vPrev, pm'):
+        for sym in ('For i = 0 To m.gridCount - 1', 'CSA_BuildPlanModel vPrev, pm',
+                    'PlanPtToPx', 'pm.stairMinX', 'Optional ByVal zoomMode As String = "FIT"'):
             self.assertIn(sym, fp)
 
         ctrl = (UI / 'clsCSAStairFormController.cls').read_text()
-        for sym in ('chkSectionGrids', 'cboPlanStepNum', 'txtPlanWallThk',
-                    'chkPlanHiddenSteps', 'chkPlanBothCut', 'chkPlanPickGrids'):
+        for sym in ('chkSectionGrids', 'chkHideBeamDims', 'cboPlanStepNum',
+                    'txtPlanWallThk', 'chkPlanHiddenSteps', 'chkPlanPickGrids',
+                    'cmdDrawBoth', 'Case "DRAW_BOTH"', 'CSA_LoadUserSettings',
+                    'CSA_SaveUserSettings'):
             self.assertIn(sym, ctrl)
+        self.assertNotIn('chkPlanBothCut', ctrl)
 
 
 if __name__ == '__main__':

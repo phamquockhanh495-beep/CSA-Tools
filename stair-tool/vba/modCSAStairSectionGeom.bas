@@ -1311,43 +1311,45 @@ Private Sub AddSection15DetailDims(ByRef m As CSASectionModel, ByRef v As CSASta
     AddSecDim m, "upper_landing", "H", raw(3).X, raw(3).Y, raw(5).X, raw(5).Y, minX, maxY + 775#, ""
     slabDimX = IIf(isSingle, minX, raw(20).X)
     AddSecDim m, "floor_rise", "V", slabDimX, raw(0).Y, raw(4).X, raw(4).Y, minX - 3# * gap, maxY, ""
-    AddSecDim m, "lower_slab", "V", slabDimX, raw(20).Y, slabDimX, raw(0).Y, minX - gap, minY, ""
+    If Not v.HideSectionBeamDims Then
+        AddSecDim m, "lower_slab", "V", slabDimX, raw(20).Y, slabDimX, raw(0).Y, minX - gap, minY, ""
 
-    If isSingle Then
-        If lowB.exists Then
-            AddSecDim m, "lower_downstand", "V", lowB.leftX, lowB.bottomY, lowB.leftX, raw(20).Y, minX - gap, minY, ""
-            AddSecDim m, "lower_beam_total", "V", lowB.leftX, lowB.bottomY, lowB.leftX, raw(0).Y, minX - 2# * gap, minY, ""
-            AddSecDim m, "lower_last_beam_width", "H", lowB.leftX, lowB.bottomY, lowB.rightX, lowB.bottomY, minX, minY - gap, ""
-        End If
-    Else
-        If lowUpstand And lowDrop > 0.5 Then
-            AddSecDim m, "lower_downstand", "V", raw(0).X, raw(0).Y, raw(0).X, raw(0).Y + lowDrop, minX - gap, raw(0).Y + lowDrop, ""
-            AddSecDim m, "lower_beam_total", "V", raw(0).X, raw(20).Y, raw(0).X, raw(0).Y + lowDrop, minX - 2# * gap, raw(0).Y + lowDrop, ""
-            AddSecDim m, "lower_first_beam_width", "H", raw(0).X, raw(0).Y + lowDrop, raw(0).X + v.LowOuterBeamW, raw(0).Y + lowDrop, minX, raw(0).Y + lowDrop + gap, ""
-        Else
-            AddSecDim m, "lower_downstand", "V", raw(22).X, raw(22).Y, raw(20).X, raw(20).Y, minX - gap, minY, ""
-            If (raw(20).Y - raw(22).Y) > 0.5 Then
-                AddSecDim m, "lower_beam_total", "V", raw(22).X, raw(22).Y, raw(0).X, raw(0).Y, minX - 2# * gap, minY, ""
+        If isSingle Then
+            If lowB.exists Then
+                AddSecDim m, "lower_downstand", "V", lowB.leftX, lowB.bottomY, lowB.leftX, raw(20).Y, minX - gap, minY, ""
+                AddSecDim m, "lower_beam_total", "V", lowB.leftX, lowB.bottomY, lowB.leftX, raw(0).Y, minX - 2# * gap, minY, ""
+                AddSecDim m, "lower_last_beam_width", "H", lowB.leftX, lowB.bottomY, lowB.rightX, lowB.bottomY, minX, minY - gap, ""
             End If
-            AddSecDim m, "lower_first_beam_width", "H", raw(22).X, raw(22).Y, raw(21).X, raw(21).Y, minX, minY - gap, ""
+        Else
+            If lowUpstand And lowDrop > 0.5 Then
+                AddSecDim m, "lower_downstand", "V", raw(0).X, raw(0).Y, raw(0).X, raw(0).Y + lowDrop, minX - gap, raw(0).Y + lowDrop, ""
+                AddSecDim m, "lower_beam_total", "V", raw(0).X, raw(20).Y, raw(0).X, raw(0).Y + lowDrop, minX - 2# * gap, raw(0).Y + lowDrop, ""
+                AddSecDim m, "lower_first_beam_width", "H", raw(0).X, raw(0).Y + lowDrop, raw(0).X + v.LowOuterBeamW, raw(0).Y + lowDrop, minX, raw(0).Y + lowDrop + gap, ""
+            Else
+                AddSecDim m, "lower_downstand", "V", raw(22).X, raw(22).Y, raw(20).X, raw(20).Y, minX - gap, minY, ""
+                If (raw(20).Y - raw(22).Y) > 0.5 Then
+                    AddSecDim m, "lower_beam_total", "V", raw(22).X, raw(22).Y, raw(0).X, raw(0).Y, minX - 2# * gap, minY, ""
+                End If
+                AddSecDim m, "lower_first_beam_width", "H", raw(22).X, raw(22).Y, raw(21).X, raw(21).Y, minX, minY - gap, ""
+            End If
+            AddSecDim m, "lower_last_beam_width", "H", raw(18).X, raw(18).Y, raw(17).X, raw(17).Y, minX, minY - gap, ""
         End If
-        AddSecDim m, "lower_last_beam_width", "H", raw(18).X, raw(18).Y, raw(17).X, raw(17).Y, minX, minY - gap, ""
-    End If
 
-    AddSecDim m, "upper_slab", "V", raw(8).X, raw(8).Y, raw(4).X, raw(4).Y, maxX + gap, maxY, ""
-    upperY = IIf(raw(6).Y < raw(11).Y, raw(6).Y, raw(11).Y) - gap
-    If upUpstand And upDrop > 0.5 Then
-        AddSecDim m, "upper_downstand", "V", raw(5).X, raw(5).Y, raw(5).X, raw(5).Y + upDrop, maxX + gap, maxY, ""
-        AddSecDim m, "upper_beam_total", "V", raw(5).X, raw(8).Y, raw(5).X, raw(5).Y + upDrop, maxX + 2# * gap, maxY, ""
-        AddSecDim m, "upper_first_beam_width", "H", raw(11).X, raw(11).Y, raw(10).X, raw(10).Y, maxX, upperY, ""
-        AddSecDim m, "upper_last_beam_width", "H", raw(5).X - v.UpOuterBeamW, raw(5).Y + upDrop, raw(5).X, raw(5).Y + upDrop, maxX, raw(5).Y + upDrop + gap, ""
-    Else
-        AddSecDim m, "upper_downstand", "V", raw(6).X, raw(6).Y, raw(8).X, raw(8).Y, maxX + gap, maxY, ""
-        If (raw(8).Y - raw(6).Y) > 0.5 Then
-            AddSecDim m, "upper_beam_total", "V", raw(6).X, raw(6).Y, raw(5).X, raw(5).Y, maxX + 2# * gap, maxY, ""
+        AddSecDim m, "upper_slab", "V", raw(8).X, raw(8).Y, raw(4).X, raw(4).Y, maxX + gap, maxY, ""
+        upperY = IIf(raw(6).Y < raw(11).Y, raw(6).Y, raw(11).Y) - gap
+        If upUpstand And upDrop > 0.5 Then
+            AddSecDim m, "upper_downstand", "V", raw(5).X, raw(5).Y, raw(5).X, raw(5).Y + upDrop, maxX + gap, maxY, ""
+            AddSecDim m, "upper_beam_total", "V", raw(5).X, raw(8).Y, raw(5).X, raw(5).Y + upDrop, maxX + 2# * gap, maxY, ""
+            AddSecDim m, "upper_first_beam_width", "H", raw(11).X, raw(11).Y, raw(10).X, raw(10).Y, maxX, upperY, ""
+            AddSecDim m, "upper_last_beam_width", "H", raw(5).X - v.UpOuterBeamW, raw(5).Y + upDrop, raw(5).X, raw(5).Y + upDrop, maxX, raw(5).Y + upDrop + gap, ""
+        Else
+            AddSecDim m, "upper_downstand", "V", raw(6).X, raw(6).Y, raw(8).X, raw(8).Y, maxX + gap, maxY, ""
+            If (raw(8).Y - raw(6).Y) > 0.5 Then
+                AddSecDim m, "upper_beam_total", "V", raw(6).X, raw(6).Y, raw(5).X, raw(5).Y, maxX + 2# * gap, maxY, ""
+            End If
+            AddSecDim m, "upper_first_beam_width", "H", raw(11).X, raw(11).Y, raw(10).X, raw(10).Y, maxX, upperY, ""
+            AddSecDim m, "upper_last_beam_width", "H", raw(7).X, raw(7).Y, raw(6).X, raw(6).Y, maxX, upperY, ""
         End If
-        AddSecDim m, "upper_first_beam_width", "H", raw(11).X, raw(11).Y, raw(10).X, raw(10).Y, maxX, upperY, ""
-        AddSecDim m, "upper_last_beam_width", "H", raw(7).X, raw(7).Y, raw(6).X, raw(6).Y, maxX, upperY, ""
     End If
 
     AddSecDim m, "lower_step_rise", "V", raw(1).X, raw(1).Y, raw(2).X, raw(2).Y, raw(1).X - gap, raw(2).Y, ""

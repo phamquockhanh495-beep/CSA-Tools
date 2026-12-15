@@ -65,12 +65,13 @@ Failed:
 End Function
 
 Public Function CSA_RenderPlanBitmap(ByRef v As CSAStairInput, _
-                                     ByVal widthPx As Long, ByVal heightPx As Long) As Object
+                                     ByVal widthPx As Long, ByVal heightPx As Long, _
+                                     Optional ByVal zoomMode As String = "FIT") As Object
     Dim canvas As CSA_GdiCanvas
     On Error GoTo Failed
     CSA_BeginCanvas widthPx, heightPx, canvas
     DrawGridBackground canvas, widthPx, heightPx
-    DrawPlanCanvas canvas, v, 0, 0, widthPx, heightPx
+    DrawPlanCanvas canvas, v, 0, 0, widthPx, heightPx, zoomMode
     Set CSA_RenderPlanBitmap = CSA_EndCanvasToPicture(canvas)
     Exit Function
 Failed:
@@ -89,7 +90,7 @@ Public Function CSA_RenderBothBitmap(ByRef v As CSAStairInput, _
     If splitY < 90 Then splitY = 90
     DrawSection24Canvas canvas, v, 0, 0, widthPx, splitY - 1, zoomMode
     CSA_CanvasFillRect canvas, 1, splitY - 1, widthPx - 1, splitY + 2, CLR_BORDER
-    DrawPlanCanvas canvas, v, 0, splitY + 2, widthPx, heightPx - splitY - 2
+    DrawPlanCanvas canvas, v, 0, splitY + 2, widthPx, heightPx - splitY - 2, "FIT"
     Set CSA_RenderBothBitmap = CSA_EndCanvasToPicture(canvas)
     Exit Function
 Failed:
@@ -481,19 +482,27 @@ End Sub
 
 Private Sub DrawPlanCanvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSAStairInput, _
                            ByVal vLeft As Long, ByVal vTop As Long, _
-                           ByVal vWidth As Long, ByVal vHeight As Long)
+                           ByVal vWidth As Long, ByVal vHeight As Long, _
+                           Optional ByVal zoomMode As String = "FIT")
     Dim vPrev As CSAStairInput, pm As CSAPlanModel
-    Dim msg As String, planTitle As String, compact As Boolean
+    Dim msg As String, planTitle As String, compact As Boolean, modeU As String, zTag As String
     Dim padL As Long, padR As Long, padT As Long, padB As Long
-    Dim drawW As Double, drawH As Double, spanX As Double, spanY As Double
+    Dim drawW As Double, drawH As Double
+    Dim winMinX As Double, winMaxX As Double, winMinY As Double, winMaxY As Double
+    Dim spanX As Double, spanY As Double, rot90 As Boolean
+    Dim uMin As Double, uMax As Double, vMin As Double, vMax As Double, uSpan As Double, vSpan As Double
     Dim sc As Double, ox As Double, oy As Double
     Dim cL As Double, cT As Double, cR As Double, cB As Double
-    Dim i As Long, wx1 As Double, wy1 As Double, wx2 As Double, wy2 As Double
+    Dim i As Long, wx1 As Double, wy1 As Double, wx2 As Double, wy2 As Double, wx3 As Double, wy3 As Double
     Dim colr As Long, penStyle As Long, penW As Long, rPx As Long, fillC As Long
 
     compact = (vHeight < 185)
+    modeU = UCase$(Trim$(zoomMode))
+    If Len(modeU) = 0 Then modeU = "FIT"
     planTitle = CSA_Tr("PV_PLAN")
     If Len(Trim$(v.StairName)) > 0 Then planTitle = planTitle & " - " & Trim$(v.StairName)
+    zTag = ZoomBadgeText(modeU)
+    If Len(zTag) > 0 Then planTitle = planTitle & " [" & zTag & "]"
     DrawPanelTitle canvas, vLeft, vTop, vWidth, planTitle, compact
 
     If Not CSA_ValidateInput(v, msg) Then
@@ -506,54 +515,77 @@ Private Sub DrawPlanCanvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSAStairInp
     CSA_ClearPlanPickedGrids
     CSA_BuildPlanModel vPrev, pm
 
-    padL = IIf(compact, 14, 18)
-    padR = IIf(compact, 14, 18)
-    padT = IIf(compact, 22, 28)
-    padB = IIf(compact, 10, 14)
+    ' Frame tightly around the actual stair body (not outer dim margins) so details are 2.2x larger!
+    winMinX = pm.stairMinX - 280#: winMaxX = pm.stairMaxX + 280#
+    winMinY = pm.stairMinY - 220#: winMaxY = pm.stairMaxY + 220#
+    spanX = winMaxX - winMinX: spanY = winMaxY - winMinY
+    rot90 = (spanY > spanX * 1.15) ' Auto-fit tall portrait 2-flight plan horizontally in landscape preview
+
+    If modeU = "LOWER" Then
+        If rot90 Then
+            winMaxY = winMinY + spanY * 0.5
+        Else
+            winMaxX = winMinX + spanX * 0.5
+        End If
+    ElseIf modeU = "UPPER" Then
+        If rot90 Then
+            winMinY = winMaxY - spanY * 0.5
+        Else
+            winMinX = winMaxX - spanX * 0.5
+        End If
+    ElseIf modeU = "OUTER" Then
+        If rot90 Then
+            winMinY = winMinY + spanY * 0.25
+            winMaxY = winMaxY - spanY * 0.25
+        Else
+            winMinX = winMinX + spanX * 0.25
+            winMaxX = winMaxX - spanX * 0.25
+        End If
+    End If
+
+    padL = IIf(compact, 8, 12)
+    padR = IIf(compact, 8, 12)
+    padT = IIf(compact, 18, 22)
+    padB = IIf(compact, 6, 8)
     drawW = CDbl(vWidth - padL - padR)
     drawH = CDbl(vHeight - padT - padB)
     If drawW < 40# Then drawW = 40#
     If drawH < 36# Then drawH = 36#
-    cL = CDbl(vLeft + 4): cT = CDbl(vTop + IIf(compact, 18, 22))
+    cL = CDbl(vLeft + 4): cT = CDbl(vTop + IIf(compact, 16, 20))
     cR = CDbl(vLeft + vWidth - 4): cB = CDbl(vTop + vHeight - 4)
 
-    spanX = pm.maxX - pm.minX
-    spanY = pm.maxY - pm.minY
-    If spanX < 200# Then spanX = 200#
-    If spanY < 200# Then spanY = 200#
-    sc = drawW / spanX
-    If (drawH / spanY) < sc Then sc = drawH / spanY
-    sc = sc * 0.92
-    ox = CDbl(vLeft + padL) + (drawW - spanX * sc) * 0.5 - pm.minX * sc
-    oy = CDbl(vTop + padT) + (drawH + spanY * sc) * 0.5 + pm.minY * sc
+    If rot90 Then
+        uMin = winMinY: uMax = winMaxY
+        vMin = winMinX: vMax = winMaxX
+    Else
+        uMin = winMinX: uMax = winMaxX
+        vMin = winMinY: vMax = winMaxY
+    End If
+    uSpan = uMax - uMin: vSpan = vMax - vMin
+    If uSpan < 200# Then uSpan = 200#
+    If vSpan < 200# Then vSpan = 200#
+    sc = drawW / uSpan
+    If (drawH / vSpan) < sc Then sc = drawH / vSpan
+    sc = sc * 0.95
+    ox = CDbl(vLeft + padL) + (drawW - uSpan * sc) * 0.5 - uMin * sc
+    oy = CDbl(vTop + padT) + (drawH + vSpan * sc) * 0.5 + vMin * sc
 
-    ' 1. Grid lines & axis bubbles
+    ' 1. Grid lines & KH bubbles
     For i = 0 To pm.gridCount - 1
         If pm.grids(i).isVertical Then
-            wx1 = ox + pm.grids(i).coord * sc: wx2 = wx1
-            wy1 = oy - pm.grids(i).spanStart * sc: wy2 = oy - pm.grids(i).spanEnd * sc
-            DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_GUIDE, 1, CSA_PEN_DASHDOT
-            If Not compact Then
-                rPx = 6
-                CSA_CanvasCircle canvas, CLng(wx1), CLng(IIf(pm.grids(i).bubbleAtStart, wy1 + rPx, wy2 - rPx)), rPx, CLR_DIM, CLR_BG
-                CSA_CanvasText canvas, CLng(wx1), CLng(IIf(pm.grids(i).bubbleAtStart, wy1 + rPx, wy2 - rPx)) - 5, pm.grids(i).label, CLR_REBAR, 7, True, CSA_ALIGN_CENTER
-            End If
+            PlanPtToPx pm.grids(i).coord, pm.grids(i).spanStart, rot90, ox, oy, sc, wx1, wy1
+            PlanPtToPx pm.grids(i).coord, pm.grids(i).spanEnd, rot90, ox, oy, sc, wx2, wy2
         Else
-            wx1 = ox + pm.grids(i).spanStart * sc: wx2 = ox + pm.grids(i).spanEnd * sc
-            wy1 = oy - pm.grids(i).coord * sc: wy2 = wy1
-            DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_GUIDE, 1, CSA_PEN_DASHDOT
-            If Not compact Then
-                rPx = 6
-                CSA_CanvasCircle canvas, CLng(IIf(pm.grids(i).bubbleAtStart, wx1 - rPx, wx2 + rPx)), CLng(wy1), rPx, CLR_DIM, CLR_BG
-                CSA_CanvasText canvas, CLng(IIf(pm.grids(i).bubbleAtStart, wx1 - rPx, wx2 + rPx)), CLng(wy1) - 5, pm.grids(i).label, CLR_REBAR, 7, True, CSA_ALIGN_CENTER
-            End If
+            PlanPtToPx pm.grids(i).spanStart, pm.grids(i).coord, rot90, ox, oy, sc, wx1, wy1
+            PlanPtToPx pm.grids(i).spanEnd, pm.grids(i).coord, rot90, ox, oy, sc, wx2, wy2
         End If
+        DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_GUIDE, 1, CSA_PEN_DASHDOT
     Next i
 
-    ' 2. Rectangles (slab outlines, hatched side walls, dashed beams DT1..DT4)
+    ' 2. Rectangles (slab outlines, hatched side walls, dashed beams DT1..DT4 with ANSI32 hatch strokes)
     For i = 0 To pm.rectCount - 1
-        wx1 = ox + pm.rects(i).x1 * sc: wy1 = oy - pm.rects(i).y2 * sc
-        wx2 = ox + pm.rects(i).x2 * sc: wy2 = oy - pm.rects(i).y1 * sc
+        PlanPtToPx pm.rects(i).x1, pm.rects(i).y1, rot90, ox, oy, sc, wx1, wy1
+        PlanPtToPx pm.rects(i).x2, pm.rects(i).y2, rot90, ox, oy, sc, wx2, wy2
         If pm.rects(i).layerName = CSA_LAYER_BEAM Then
             colr = CLR_TIE: penStyle = CSA_PEN_DASH: penW = 1
         ElseIf pm.rects(i).hatched Then
@@ -565,12 +597,15 @@ Private Sub DrawPlanCanvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSAStairInp
         DrawClippedLine canvas, wx2, wy1, wx2, wy2, cL, cT, cR, cB, colr, penW, penStyle
         DrawClippedLine canvas, wx2, wy2, wx1, wy2, cL, cT, cR, cB, colr, penW, penStyle
         DrawClippedLine canvas, wx1, wy2, wx1, wy1, cL, cT, cR, cB, colr, penW, penStyle
+        If Len(pm.rects(i).hatchPattern) > 0 Then
+            DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_HATCH, 1
+        End If
     Next i
 
-    ' 3. Lines (treads, dashed hidden steps, angled breakline, walking path, cut line)
+    ' 3. Lines (trimmed solid & dashed treads, hatch strokes, double breakline, walking path)
     For i = 0 To pm.lineCount - 1
-        wx1 = ox + pm.lines(i).x1 * sc: wy1 = oy - pm.lines(i).y1 * sc
-        wx2 = ox + pm.lines(i).x2 * sc: wy2 = oy - pm.lines(i).y2 * sc
+        PlanPtToPx pm.lines(i).x1, pm.lines(i).y1, rot90, ox, oy, sc, wx1, wy1
+        PlanPtToPx pm.lines(i).x2, pm.lines(i).y2, rot90, ox, oy, sc, wx2, wy2
         penStyle = CSA_PEN_SOLID: penW = 1
         If UCase$(pm.lines(i).linetypeName) = "DASHED" Then
             penStyle = CSA_PEN_DASH
@@ -580,7 +615,7 @@ Private Sub DrawPlanCanvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSAStairInp
         Select Case pm.lines(i).layerName
             Case CSA_LAYER_HATCH: colr = CLR_HATCH
             Case CSA_LAYER_CUT: colr = CLR_CUT: penW = 2
-            Case CSA_LAYER_SYMBOL: colr = CLR_REBAR
+            Case CSA_LAYER_SYMBOL: colr = CLR_REBAR: penW = 2
             Case CSA_LAYER_BEAM: colr = CLR_TIE
             Case CSA_LAYER_GRID: colr = CLR_GUIDE
             Case Else: colr = CLR_CONCRETE
@@ -588,39 +623,68 @@ Private Sub DrawPlanCanvas(ByRef canvas As CSA_GdiCanvas, ByRef v As CSAStairInp
         DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, colr, penW, penStyle
     Next i
 
-    ' 4. Circles (walking path start dot)
+    ' 4. Circles (walking path start dot) & 20-deg filled arrowheads
     For i = 0 To pm.circleCount - 1
-        wx1 = ox + pm.circles(i).cx * sc: wy1 = oy - pm.circles(i).cy * sc
+        PlanPtToPx pm.circles(i).cx, pm.circles(i).cy, rot90, ox, oy, sc, wx1, wy1
         rPx = CLng(pm.circles(i).radius * sc)
-        If rPx < 2 Then rPx = 2
+        If rPx < 3 Then rPx = 3
         fillC = IIf(pm.circles(i).filled, CLR_REBAR, -1)
-        CSA_CanvasCircle canvas, CLng(wx1), CLng(wy1), rPx, CLR_REBAR, fillC
+        If wx1 >= cL And wx1 <= cR And wy1 >= cT And wy1 <= cB Then
+            CSA_CanvasCircle canvas, CLng(wx1), CLng(wy1), rPx, CLR_REBAR, fillC
+        End If
+    Next i
+    For i = 0 To pm.arrowCount - 1
+        PlanPtToPx pm.arrows(i).tipX, pm.arrows(i).tipY, rot90, ox, oy, sc, wx1, wy1
+        PlanPtToPx pm.arrows(i).p1X, pm.arrows(i).p1Y, rot90, ox, oy, sc, wx2, wy2
+        PlanPtToPx pm.arrows(i).p2X, pm.arrows(i).p2Y, rot90, ox, oy, sc, wx3, wy3
+        DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_REBAR, 2
+        DrawClippedLine canvas, wx2, wy2, wx3, wy3, cL, cT, cR, cB, CLR_REBAR, 2
+        DrawClippedLine canvas, wx3, wy3, wx1, wy1, cL, cT, cR, cB, CLR_REBAR, 2
     Next i
 
-    ' 5. MATCATSAN1 section cut markers
+    ' 5. MATCATSAN1 section cut shaft & head marker
     For i = 0 To pm.cutSymCount - 1
-        wx1 = ox + pm.cutSyms(i).x * sc: wy1 = oy - pm.cutSyms(i).y * sc
-        rPx = IIf(compact, 5, 7)
-        CSA_CanvasCircle canvas, CLng(wx1), CLng(wy1), rPx, CLR_REBAR, CLR_BG
-        CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 5, pm.cutSyms(i).mark, CLR_REBAR, 8, True, CSA_ALIGN_CENTER
-        If pm.cutSyms(i).bothEnds Then
-            wx2 = ox + pm.cutSyms(i).x2 * sc: wy2 = oy - pm.cutSyms(i).y2 * sc
-            CSA_CanvasCircle canvas, CLng(wx2), CLng(wy2), rPx, CLR_REBAR, CLR_BG
-            CSA_CanvasText canvas, CLng(wx2), CLng(wy2) - 5, pm.cutSyms(i).mark, CLR_REBAR, 8, True, CSA_ALIGN_CENTER
+        PlanPtToPx pm.cutSyms(i).x, pm.cutSyms(i).y, rot90, ox, oy, sc, wx1, wy1
+        PlanPtToPx pm.cutSyms(i).x2, pm.cutSyms(i).y2, rot90, ox, oy, sc, wx2, wy2
+        DrawClippedLine canvas, wx1, wy1, wx2, wy2, cL, cT, cR, cB, CLR_REBAR, 1, CSA_PEN_DASHDOT
+        rPx = IIf(compact, 6, 8)
+        If wx1 >= cL + rPx And wx1 <= cR - rPx And wy1 >= cT + rPx And wy1 <= cB - rPx Then
+            CSA_CanvasCircle canvas, CLng(wx1), CLng(wy1), rPx, CLR_REBAR, CLR_BG
+            CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 5, pm.cutSyms(i).mark, CLR_REBAR, 8, True, CSA_ALIGN_CENTER
         End If
     Next i
 
-    ' 6. Plan Texts (step numbers, DT1..DT4, FFL) when non-compact
+    ' 6. Cao do elevation markers (exact Section elevations)
+    For i = 0 To pm.levelCount - 1
+        PlanPtToPx pm.levels(i).x, pm.levels(i).y, rot90, ox, oy, sc, wx1, wy1
+        If wx1 >= cL + 12# And wx1 <= cR - 12# And wy1 >= cT + 10# And wy1 <= cB - 8# Then
+            CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 6, pm.levels(i).elevText, CLR_TITLE, 9, True, CSA_ALIGN_CENTER
+        End If
+    Next i
+
+    ' 7. Plan Texts (step numbers & DT1..DT4 beam labels above hatch)
     If Not compact Then
         For i = 0 To pm.textCount - 1
-            wx1 = ox + pm.texts(i).x * sc: wy1 = oy - pm.texts(i).y * sc
+            PlanPtToPx pm.texts(i).x, pm.texts(i).y, rot90, ox, oy, sc, wx1, wy1
             If wx1 >= cL + 6# And wx1 <= cR - 6# And wy1 >= cT + 6# And wy1 <= cB - 6# Then
                 If Len(pm.texts(i).caption) <= 3 Then
-                    CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 4, pm.texts(i).caption, CLR_TEXT, 7, True, CSA_ALIGN_CENTER
+                    CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 5, pm.texts(i).caption, CLR_TEXT, 8, True, CSA_ALIGN_CENTER
                 Else
-                    CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 5, pm.texts(i).caption, CLR_DIM, 8, True, CSA_ALIGN_CENTER
+                    CSA_CanvasText canvas, CLng(wx1), CLng(wy1) - 5, pm.texts(i).caption, CLR_DIM, 9, True, CSA_ALIGN_CENTER
                 End If
             End If
         Next i
+    End If
+End Sub
+
+Private Sub PlanPtToPx(ByVal mx As Double, ByVal my As Double, ByVal rot90 As Boolean, _
+                       ByVal ox As Double, ByVal oy As Double, ByVal sc As Double, _
+                       ByRef outX As Double, ByRef outY As Double)
+    If rot90 Then
+        outX = ox + my * sc
+        outY = oy - mx * sc
+    Else
+        outX = ox + mx * sc
+        outY = oy - my * sc
     End If
 End Sub

@@ -162,6 +162,7 @@ Private WithEvents chkSectionSymbol As MSForms.CheckBox
 Private WithEvents chkStepCounts As MSForms.CheckBox
 Private WithEvents chkBeamSections As MSForms.CheckBox
 Private WithEvents chkSectionGrids As MSForms.CheckBox
+Private WithEvents chkHideBeamDims As MSForms.CheckBox
 Private txtFlight1 As MSForms.TextBox
 Private txtFlight2 As MSForms.TextBox
 Private txtFlight3 As MSForms.TextBox
@@ -172,7 +173,6 @@ Private WithEvents cboDirection As MSForms.ComboBox
 Private WithEvents cboPlanStepNum As MSForms.ComboBox
 Private txtPlanWallThk As MSForms.TextBox
 Private WithEvents chkPlanHiddenSteps As MSForms.CheckBox
-Private WithEvents chkPlanBothCut As MSForms.CheckBox
 Private WithEvents chkPlanPickGrids As MSForms.CheckBox
 
 ' Live Preview & status controls
@@ -194,10 +194,11 @@ Private WithEvents chkDimensions As MSForms.CheckBox
 Private WithEvents chkRebar As MSForms.CheckBox
 Private WithEvents chkCreateLayers As MSForms.CheckBox
 
-' Bottom action buttons (100% UI live preview workflow; no CAD Preview button needed)
+' Bottom action buttons (100% UI live preview workflow; includes Draw Plan + Section)
 Private WithEvents cmdResetDefaults As MSForms.CommandButton
 Private WithEvents cmdDrawSection As MSForms.CommandButton
 Private WithEvents cmdDrawPlan As MSForms.CommandButton
+Private WithEvents cmdDrawBoth As MSForms.CommandButton
 Private WithEvents cmdClear As MSForms.CommandButton
 Private WithEvents cmdCancel As MSForms.CommandButton
 
@@ -482,7 +483,8 @@ Private Sub BuildLayout()
     Set chkStepCounts = AddCheck(pageDisp, "chkStepCounts", "Step count x tread", 6, rowY, 160)
     Set chkBeamSections = AddCheck(pageDisp, "chkBeamSections", "Beam sections (DT1-4)", 170, rowY, 162)
     rowY = rowY + 17
-    Set chkSectionGrids = AddCheck(pageDisp, "chkSectionGrids", "Draw grid axes & axis dim on section", 6, rowY, 324)
+    Set chkSectionGrids = AddCheck(pageDisp, "chkSectionGrids", "Section grid axes", 6, rowY, 160)
+    Set chkHideBeamDims = AddCheck(pageDisp, "chkHideBeamDims", "Skip beam DT dims", 170, rowY, 162)
     rowY = rowY + 20
     Set lblPlanHdr = AddLabel(pageDisp, "lblPlanHdr", "Plan View Parameters", 4, rowY, 326, 15, 8.5, True, CLR_NAVY)
     rowY = rowY + 16
@@ -505,8 +507,7 @@ Private Sub BuildLayout()
     rowY = rowY + rowStep
     Set txtPlanWallThk = AddLabeledText(pageDisp, "Side Wall Thick (mm):", "txtPlanWallThk", rowY, 172, 76, "plan", lblPlanWallThk)
     rowY = rowY + rowStep + 2
-    Set chkPlanHiddenSteps = AddCheck(pageDisp, "chkPlanHiddenSteps", "Dashed hidden steps", 6, rowY, 160)
-    Set chkPlanBothCut = AddCheck(pageDisp, "chkPlanBothCut", "2-end MATCATSAN1", 170, rowY, 162)
+    Set chkPlanHiddenSteps = AddCheck(pageDisp, "chkPlanHiddenSteps", "Dashed hidden steps", 6, rowY, 324)
     rowY = rowY + 17
     Set chkPlanPickGrids = AddCheck(pageDisp, "chkPlanPickGrids", "Pick CAD grid axes (Plan & Section)", 6, rowY, 324)
 
@@ -565,13 +566,14 @@ Private Sub BuildLayout()
     Set chkRebar = AddCheck(optPanel, "chkRebar", "Draw Reinforcement", 290, 23, 220)
     Set chkCreateLayers = AddCheck(optPanel, "chkCreateLayers", "Create CSA Layers", 566, 23, 240)
 
-    ' --- Bottom Action Buttons (Live Preview replaces CAD Preview button) ---
-    Set cmdResetDefaults = AddButton(mForm, "cmdResetDefaults", "Defaults", 10, 498, 158, 28, CLR_SUMMARY_BG)
-    Set cmdDrawSection = AddButton(mForm, "cmdDrawSection", "Draw Section", 178, 498, 192, 28, CLR_ACCENT_BTN)
-    cmdDrawSection.Font.Bold = True
-    Set cmdDrawPlan = AddButton(mForm, "cmdDrawPlan", "Draw Plan", 380, 498, 178, 28, CLR_SUMMARY_BG)
-    Set cmdClear = AddButton(mForm, "cmdClear", "Clear Draft", 568, 498, 155, 28, CLR_SUMMARY_BG)
-    Set cmdCancel = AddButton(mForm, "cmdCancel", "Close", 733, 498, 155, 28, CLR_SUMMARY_BG)
+    ' --- Bottom Action Buttons (includes simultaneous Draw Plan + Section button) ---
+    Set cmdResetDefaults = AddButton(mForm, "cmdResetDefaults", "Defaults", 10, 498, 108, 28, CLR_SUMMARY_BG)
+    Set cmdDrawSection = AddButton(mForm, "cmdDrawSection", "Draw Section", 126, 498, 148, 28, CLR_SUMMARY_BG)
+    Set cmdDrawPlan = AddButton(mForm, "cmdDrawPlan", "Draw Plan", 282, 498, 148, 28, CLR_SUMMARY_BG)
+    Set cmdDrawBoth = AddButton(mForm, "cmdDrawBoth", "Draw Plan + Sec", 438, 498, 176, 28, CLR_ACCENT_BTN)
+    cmdDrawBoth.Font.Bold = True
+    Set cmdClear = AddButton(mForm, "cmdClear", "Clear Draft", 622, 498, 132, 28, CLR_SUMMARY_BG)
+    Set cmdCancel = AddButton(mForm, "cmdCancel", "Close", 762, 498, 126, 28, CLR_SUMMARY_BG)
 End Sub
 
 Private Sub ApplyLanguage()
@@ -658,6 +660,7 @@ Private Sub ApplyLanguage()
     chkStepCounts.Caption = CSA_Tr("OPT_STEPS")
     chkBeamSections.Caption = CSA_Tr("OPT_BEAM_SECS")
     chkSectionGrids.Caption = CSA_Tr("OPT_SEC_GRIDS")
+    chkHideBeamDims.Caption = CSA_Tr("OPT_HIDE_BEAM_DIMS")
     lblPlanHdr.Caption = CSA_Tr("HDR_PLAN")
     lblFlights123.Caption = CSA_Tr("FLIGHTS_123")
     lblPlanTreadLand.Caption = CSA_Tr("PLAN_TREAD_L")
@@ -665,7 +668,6 @@ Private Sub ApplyLanguage()
     lblPlanStepNum.Caption = CSA_Tr("PLAN_STEP_NUM")
     lblPlanWallThk.Caption = CSA_Tr("PLAN_WALL_THK")
     chkPlanHiddenSteps.Caption = CSA_Tr("OPT_PLAN_HIDDEN")
-    chkPlanBothCut.Caption = CSA_Tr("OPT_PLAN_BOTH_CUT")
     chkPlanPickGrids.Caption = CSA_Tr("OPT_PLAN_GRID_PICK")
 
     prevPlanStepIdx = cboPlanStepNum.ListIndex
@@ -683,6 +685,7 @@ Private Sub ApplyLanguage()
     cmdResetDefaults.Caption = CSA_Tr("BTN_DEFAULTS")
     cmdDrawSection.Caption = CSA_Tr("BTN_SECTION")
     cmdDrawPlan.Caption = CSA_Tr("BTN_PLAN")
+    cmdDrawBoth.Caption = CSA_Tr("BTN_BOTH")
     cmdClear.Caption = CSA_Tr("BTN_CLEAR")
     cmdCancel.Caption = CSA_Tr("BTN_CANCEL")
 
@@ -787,16 +790,18 @@ End Sub
 
 Private Sub LoadSavedPreferences(ByRef v As CSAStairInput)
     Dim savedScale As String, savedDim As String
-    savedScale = GetSetting(REG_APP, REG_SECTION, "Scale", v.ScaleText)
-    savedDim = CSA_NormalizeDimStyleName(GetSetting(REG_APP, REG_SECTION, "DimStyle", ""))
-    If Len(savedScale) > 0 Then
-        v.ScaleText = savedScale
-        v.HatchScale = CSA_ParseScaleDenom(savedScale) / 2#
-    End If
-    If Len(savedDim) > 0 Then
-        v.DimStyleName = savedDim
-    ElseIf cboDimStyle.ListIndex >= 0 Then
-        v.DimStyleName = CSA_NormalizeDimStyleName(CStr(cboDimStyle.Value))
+    If Not CSA_LoadUserSettings(v) Then
+        savedScale = GetSetting(REG_APP, REG_SECTION, "Scale", v.ScaleText)
+        savedDim = CSA_NormalizeDimStyleName(GetSetting(REG_APP, REG_SECTION, "DimStyle", ""))
+        If Len(savedScale) > 0 Then
+            v.ScaleText = savedScale
+            v.HatchScale = CSA_ParseScaleDenom(savedScale) / 2#
+        End If
+        If Len(savedDim) > 0 Then
+            v.DimStyleName = savedDim
+        ElseIf cboDimStyle.ListIndex >= 0 Then
+            v.DimStyleName = CSA_NormalizeDimStyleName(CStr(cboDimStyle.Value))
+        End If
     End If
 End Sub
 
@@ -832,11 +837,6 @@ End Sub
 Private Sub SetSectionZoom(ByVal modeKey As String)
     mSectionZoom = modeKey
     UpdateZoomButtons
-    If mpgPreview.Value = 1 Then
-        mUpdating = True
-        mpgPreview.Value = 0
-        mUpdating = False
-    End If
     RefreshPreview
 End Sub
 
@@ -955,7 +955,7 @@ Public Sub RefreshPreview()
     On Error Resume Next
     Select Case mpgPreview.Value
         Case 1
-            Set imgPlanPreview.Picture = CSA_RenderPlanBitmap(v, pxW, pxH)
+            Set imgPlanPreview.Picture = CSA_RenderPlanBitmap(v, pxW, pxH, mSectionZoom)
         Case 2
             Set imgBothPreview.Picture = CSA_RenderBothBitmap(v, pxW, pxH, mSectionZoom)
         Case Else
@@ -1085,6 +1085,7 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.DrawStepCounts = CBool(chkStepCounts.Value)
     v.DrawBeamSections = CBool(chkBeamSections.Value)
     v.DrawSectionGrids = CBool(chkSectionGrids.Value)
+    v.HideSectionBeamDims = CBool(chkHideBeamDims.Value)
 
     ' Sync derived Plan View fields cleanly
     v.Width = v.FlightWidthMm
@@ -1109,7 +1110,7 @@ Private Function TryReadForm(ByRef v As CSAStairInput, ByRef message As String, 
     v.PlanWallThicknessMm = ParseUiDouble(CStr(txtPlanWallThk.Value))
     If v.PlanWallThicknessMm < 0# Then v.PlanWallThicknessMm = 0#
     v.PlanShowHiddenSteps = CBool(chkPlanHiddenSteps.Value)
-    v.PlanCutBothEnds = CBool(chkPlanBothCut.Value)
+    v.PlanCutBothEnds = False
     v.PlanPickGridAxes = CBool(chkPlanPickGrids.Value)
 
     If autoDistribute Then
@@ -1220,6 +1221,7 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     chkStepCounts.Value = v.DrawStepCounts
     chkBeamSections.Value = v.DrawBeamSections
     chkSectionGrids.Value = v.DrawSectionGrids
+    chkHideBeamDims.Value = v.HideSectionBeamDims
     txtFlight1.Value = CStr(v.Flight1Risers)
     txtFlight2.Value = CStr(v.Flight2Risers)
     txtFlight3.Value = CStr(v.Flight3Risers)
@@ -1230,7 +1232,6 @@ Private Sub WriteForm(ByRef v As CSAStairInput)
     cboPlanStepNum.ListIndex = PlanStepModeToIndex(v.PlanStepNumMode)
     txtPlanWallThk.Value = FormatTrim(v.PlanWallThicknessMm)
     chkPlanHiddenSteps.Value = v.PlanShowHiddenSteps
-    chkPlanBothCut.Value = v.PlanCutBothEnds
     chkPlanPickGrids.Value = v.PlanPickGridAxes
 
     ' Master options
@@ -1270,6 +1271,7 @@ Private Sub SavePreferences(ByRef v As CSAStairInput)
     SaveSetting REG_APP, REG_SECTION, "Scale", v.ScaleText
     SaveSetting REG_APP, REG_SECTION, "DimStyle", CSA_NormalizeDimStyleName(v.DimStyleName)
     SaveSetting REG_APP, REG_SECTION, "Language", CSA_CurrentLang()
+    CSA_SaveUserSettings v
 End Sub
 
 Private Function PickInsertionPoint(ByVal promptText As String, ByRef outX As Double, ByRef outY As Double) As Boolean
@@ -1609,6 +1611,12 @@ Private Sub chkSectionGrids_Click()
     RefreshPreview
 End Sub
 
+Private Sub chkHideBeamDims_Click()
+    If mUpdating Then Exit Sub
+    EnsurePreviewTabFor "SECTION"
+    RefreshPreview
+End Sub
+
 Private Sub cboPlanStepNum_Change()
     If mUpdating Then Exit Sub
     EnsurePreviewTabFor "PLAN"
@@ -1616,12 +1624,6 @@ Private Sub cboPlanStepNum_Change()
 End Sub
 
 Private Sub chkPlanHiddenSteps_Click()
-    If mUpdating Then Exit Sub
-    EnsurePreviewTabFor "PLAN"
-    RefreshPreview
-End Sub
-
-Private Sub chkPlanBothCut_Click()
     If mUpdating Then Exit Sub
     EnsurePreviewTabFor "PLAN"
     RefreshPreview
@@ -1668,7 +1670,7 @@ Private Sub btnZoomOuter_Click()
 End Sub
 
 Public Sub RunPendingAction(ByVal actionName As String)
-    Dim px As Double, py As Double
+    Dim px As Double, py As Double, sx As Double, sy As Double
     Dim errNum As Long, errText As String
     On Error GoTo Failed
     Select Case UCase$(Trim$(actionName))
@@ -1691,6 +1693,23 @@ Public Sub RunPendingAction(ByVal actionName As String)
             gCSAStair.InsertX = px: gCSAStair.InsertY = py
             CSA_DrawPlanFinal gCSAStair
             mActionNotice = CSA_Tr("MSG_PLAN_OK") & CSA_LAYER_PLAN
+            mActionIsError = False
+        Case "DRAW_BOTH"
+            If Not PickInsertionPoint(CSA_Tr("PICK_PLAN"), px, py) Then
+                mActionNotice = CSA_Tr("MSG_CANCEL_PICK")
+                mActionIsError = False
+                Exit Sub
+            End If
+            gCSAStair.InsertX = px: gCSAStair.InsertY = py
+            CSA_DrawPlanFinal gCSAStair
+            If Not PickInsertionPoint(CSA_Tr("PICK_SEC"), sx, sy) Then
+                mActionNotice = CSA_Tr("MSG_PLAN_OK") & CSA_LAYER_PLAN
+                mActionIsError = False
+                Exit Sub
+            End If
+            gCSAStair.InsertX = sx: gCSAStair.InsertY = sy
+            CSA_DrawSectionFinal gCSAStair
+            mActionNotice = CSA_Tr("MSG_BOTH_OK")
             mActionIsError = False
     End Select
     If Not lblStatus Is Nothing Then
@@ -1721,6 +1740,7 @@ Private Sub cmdResetDefaults_Click()
     mSectionZoom = "FIT"
     UpdateZoomButtons
     WriteForm gCSAStair
+    SavePreferences gCSAStair
     mActionNotice = CSA_Tr("MSG_RESET_OK")
     mActionIsError = False
     RefreshPreview
@@ -1782,6 +1802,42 @@ Failed:
     MsgBox errText, vbExclamation, CSA_Tr("DLG_TITLE")
 End Sub
 
+Private Sub cmdDrawBoth_Click()
+    Dim v As CSAStairInput, msg As String, planMsg As String
+    Dim errNum As Long, errText As String
+    On Error GoTo Failed
+    If Not TryReadForm(v, msg, False, False) Then
+        mActionNotice = msg
+        mActionIsError = True
+        lblStatus.ForeColor = CLR_ERR_RED
+        lblStatus.Caption = msg
+        MsgBox msg, vbExclamation, CSA_Tr("DLG_TITLE")
+        Exit Sub
+    End If
+    If Not CSA_ValidateInput(v, planMsg) Then
+        mActionNotice = planMsg
+        mActionIsError = True
+        lblStatus.ForeColor = CLR_ERR_RED
+        lblStatus.Caption = planMsg
+        MsgBox planMsg, vbExclamation, CSA_Tr("DLG_TITLE")
+        Exit Sub
+    End If
+    gCSAStair = v
+    SavePreferences gCSAStair
+    gCSAPendingAction = "DRAW_BOTH"
+    mForm.Hide
+    Exit Sub
+Failed:
+    errNum = Err.Number
+    errText = Trim$(Err.Description)
+    If Len(errText) = 0 Then errText = CSA_Tr("ERR_ACAD_GENERIC") & CStr(errNum) & ")."
+    mActionNotice = errText
+    mActionIsError = True
+    lblStatus.ForeColor = CLR_ERR_RED
+    lblStatus.Caption = errText
+    MsgBox errText, vbExclamation, CSA_Tr("DLG_TITLE")
+End Sub
+
 Private Sub cmdClear_Click()
     Dim errNum As Long, errText As String
     On Error GoTo Failed
@@ -1803,6 +1859,11 @@ Failed:
 End Sub
 
 Private Sub cmdCancel_Click()
+    Dim v As CSAStairInput, msg As String
+    If TryReadForm(v, msg, False, True) Then
+        gCSAStair = v
+        SavePreferences gCSAStair
+    End If
     gCSAPendingAction = ""
     Unload mForm
 End Sub

@@ -3,10 +3,12 @@ Option Explicit
 
 ' ActiveX renderer for CSA Plan View v2 geometry computed by modCSAStairPlanGeom.
 ' - Optional interactive CAD grid-line picker (syncs picked axes to Section via gCSACachedSecGrids)
-' - Native CSA layers (01-CSA-Grid, 04-CSA-Dim, 05-CSA-Hatch, 06-CSA-Slab-bor,
-'   09-CSA-Beam, 10-CSA-Text, 12-CSA-Ky hieu, 22-CSA-NC, Defpoints)
-' - Block MATCATSAN1 scaled to scaleDenom / 100 (0.25 at 1/25, 0.50 at 1/50) with vector fallback
-' - Underlined MText Plan title + RED scale text at 2.5 * scaleDenom mm (62.5 mm at 1/25)
+' - Native KH grid bubble block (TRUC att height = 3.5 * scaleDenom = 87.5 mm @ 1/25)
+' - Native Cao do elevation blocks @ 1.4x section scale (0.35 @ 1/25)
+' - Dynamic MATCATSAN1 section cut block @ 1.4x scale (att A = StairName, S-111 = SectionMark)
+'   with self-calibrating dynamic stretch length & bounding-box alignment (never flies off)
+' - ANSI32 beam hatch on 05-CSA-Hatch (10x section hatch scale, 30% dimmed transparency)
+' - Filled SOLID 20-deg arrowhead + underlined MText Plan title with RED scale (62.5 mm @ 1/25)
 ' - Transactional StartUndoMark / EndUndoMark with rollback and Defpoints frame
 
 Private Const PI_HALF As Double = 1.5707963267949
@@ -16,7 +18,8 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
     Dim m As CSAPlanModel
     Dim doc As Object, space As Object, created As Collection
     Dim i As Long, targetLayer As String, allowCreate As Boolean
-    Dim hasMatCat As Boolean, hasDimStyle As Boolean, arialStyle As String, dimStyleUse As String
+    Dim hasMatCat As Boolean, hasKhBlock As Boolean, hasCaoDo As Boolean
+    Dim hasDimStyle As Boolean, arialStyle As String, dimStyleUse As String
     Dim dashedLt As String, centerLt As String, gridLtScale As Double
     Dim gx() As CSAGridRef, gxN As Long, gy() As CSAGridRef, gyN As Long
     Dim secRefs() As CSAGridRef, usedPickedGrids As Boolean
@@ -75,6 +78,8 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
     End If
 
     hasMatCat = BlockExists(doc, CSA_BLOCK_MATCAT)
+    hasKhBlock = BlockExists(doc, CSA_BLOCK_GRID_BUBBLE)
+    hasCaoDo = BlockExists(doc, "Cao do")
     dimStyleUse = CSA_NormalizeDimStyleName(v.DimStyleName)
     hasDimStyle = CSA_EnsureDimStyle(doc, dimStyleUse)
     If Not hasDimStyle Then hasDimStyle = DimStyleExists(doc, dimStyleUse)
@@ -85,38 +90,48 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
     doc.StartUndoMark
     undoStarted = True
 
-    ' 0. Standalone grid axes & bubbles (skip duplicating if user picked existing CAD grid lines)
+    ' 0. Standalone grid axes & KH bubbles (skip duplicating if user picked existing CAD grid lines)
     If Not usedPickedGrids Then
         For i = 0 To m.gridCount - 1
-            DrawPlanGridEntity space, m.grids(i), isPreview, gridLtScale, arialStyle, created
+            DrawPlanGridEntity space, m.grids(i), isPreview, hasKhBlock, gridLtScale, arialStyle, created
         Next i
     End If
 
-    ' 1. Closed rectangles (outlines, side walls, dashed beams DT1..DT4)
+    ' 1. Closed rectangles (outlines, side walls, dashed beams DT1..DT4 + ANSI32 hatch 30% dimmed)
     For i = 0 To m.rectCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.rects(i).layerName)
         DrawRectEntity space, m.rects(i), targetLayer, isPreview, dashedLt, gridLtScale, created
     Next i
 
-    ' 2. Lines (solid & dashed treads, hatch strokes, double angled breakline, arrows, cut axis)
+    ' 2. Lines (solid & dashed trimmed treads, hatch strokes, double angled breakline, walking path)
     For i = 0 To m.lineCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.lines(i).layerName)
         DrawLineEntity space, m.lines(i), targetLayer, isPreview, dashedLt, centerLt, created
     Next i
 
-    ' 3. Circles (filled walking path start marker)
+    ' 3. Circles (filled walking path start marker) & Filled 20-deg arrowheads
     For i = 0 To m.circleCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.circles(i).layerName)
         DrawCircleEntity space, m.circles(i), targetLayer, isPreview, created
     Next i
-
-    ' 4. Section cut symbols (MATCATSAN1 @ scaleDenom/100 with square hook or 2-end block + vector fallback)
-    For i = 0 To m.cutSymCount - 1
-        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.cutSyms(i).layerName)
-        DrawCutSymbolEntity space, m.cutSyms(i), targetLayer, isPreview, hasMatCat, arialStyle, created
+    For i = 0 To m.arrowCount - 1
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.arrows(i).layerName)
+        DrawArrowEntity space, m.arrows(i), targetLayer, isPreview, created
     Next i
 
-    ' 5. Texts (step numbers, DT1..DT4 labels, FFL elevations) + Underlined Title with RED scale text
+    ' 4. Native Cao do elevation blocks @ 1.4x section scale (0.35 @ 1/25)
+    For i = 0 To m.levelCount - 1
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.levels(i).layerName)
+        DrawPlanLevelEntity space, m.levels(i), targetLayer, isPreview, hasCaoDo, arialStyle, created
+    Next i
+
+    ' 5. Dynamic MATCATSAN1 section cut block @ 1.4x scale (att A = StairName, S-111 = Mark)
+    For i = 0 To m.cutSymCount - 1
+        targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.cutSyms(i).layerName)
+        DrawCutSymbolEntity space, m.cutSyms(i), targetLayer, isPreview, hasMatCat, centerLt, arialStyle, created
+    Next i
+
+    ' 6. Texts (step numbers, DT1..DT4 beam labels above hatch) + Underlined Title with RED scale text
     For i = 0 To m.textCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.texts(i).layerName)
         DrawTextEntity space, m.texts(i), targetLayer, isPreview, arialStyle, created
@@ -126,13 +141,13 @@ Public Sub CSA_DrawPlanModel(ByRef v As CSAStairInput, ByVal isPreview As Boolea
         DrawPlanTitleMText space, m, targetLayer, isPreview, arialStyle, created
     End If
 
-    ' 6. Dimensions (native AddDimRotated using CSA DimStyle + step-count TextOverride)
+    ' 7. Dimensions (native AddDimRotated using CSA DimStyle + step-count TextOverride)
     For i = 0 To m.dimCount - 1
         targetLayer = IIf(isPreview, CSA_LAYER_PREVIEW, m.dims(i).layerName)
         DrawDimEntity space, m.dims(i), targetLayer, isPreview, dimStyleUse, hasDimStyle, created
     Next i
 
-    ' 7. Non-plottable Defpoints bounding frame surrounding entire Plan View
+    ' 8. Non-plottable Defpoints bounding frame surrounding entire Plan View
     If Not isPreview Then
         If ComputePlanBBox(created, pMinX, pMinY, pMaxX, pMaxY) Then
             DrawPlanDefpointsFrame space, doc, pMinX, pMinY, pMaxX, pMaxY, 300#, created
@@ -189,7 +204,6 @@ Private Function PickPlanGridAxesFromCad(ByVal doc As Object, _
         Exit Function
     End If
 
-    ' Pass 1: collect any text/mtext/block labels included in selection (for axis bubble names)
     For Each ent In ss
         objName = CStr(ent.ObjectName)
         If objName = "AcDbText" Or objName = "AcDbMText" Then
@@ -224,7 +238,6 @@ Private Function PickPlanGridAxesFromCad(ByVal doc As Object, _
         Err.Clear
     Next ent
 
-    ' Pass 2: collect orthogonal grid lines (AcDbLine / AcDbPolyline)
     For Each ent In ss
         objName = CStr(ent.ObjectName)
         If objName = "AcDbLine" Then
@@ -350,6 +363,7 @@ Private Sub PrepareFinalPlanLayers(ByRef m As CSAPlanModel, ByVal allowCreate As
     CSA_EnsureLayer CSA_LAYER_PLAN, CSA_DefaultLayerColor(CSA_LAYER_PLAN), allowCreate
     CSA_EnsureLayer CSA_LAYER_GRID, CSA_DefaultLayerColor(CSA_LAYER_GRID), allowCreate
     CSA_EnsureLayer CSA_LAYER_BEAM, CSA_DefaultLayerColor(CSA_LAYER_BEAM), allowCreate
+    CSA_EnsureLayer CSA_LAYER_LEVEL, CSA_DefaultLayerColor(CSA_LAYER_LEVEL), allowCreate
     CSA_EnsureLayer CSA_LAYER_SYMBOL, CSA_DefaultLayerColor(CSA_LAYER_SYMBOL), allowCreate
     CSA_EnsureLayer CSA_LAYER_TEXT, CSA_DefaultLayerColor(CSA_LAYER_TEXT), allowCreate
     CSA_EnsureLayer CSA_LAYER_DIM, CSA_DefaultLayerColor(CSA_LAYER_DIM), allowCreate
@@ -364,14 +378,22 @@ Private Sub PrepareFinalPlanLayers(ByRef m As CSAPlanModel, ByVal allowCreate As
 End Sub
 
 Private Sub DrawPlanGridEntity(ByVal space As Object, ByRef gd As CSAPlanGrid, _
-                               ByVal isPreview As Boolean, ByVal gridLtScale As Double, _
-                               ByVal arialStyle As String, ByVal created As Collection)
+                               ByVal isPreview As Boolean, ByVal hasKhBlock As Boolean, _
+                               ByVal gridLtScale As Double, ByVal arialStyle As String, _
+                               ByVal created As Collection)
+    ' Draws grid line on 01-CSA-Grid + native KH bubble block @ scaleDenom/100
+    ' with TRUC attribute text height = 3.5 * scaleDenom (87.5 mm @ 1/25).
     Dim gLayer As String, sLayer As String, ln As Object, circ As Object, txt As Object
-    Dim scMult As Double, r As Double, tickExt As Double, bx As Double, by As Double
+    Dim blkObj As Object, attrs As Variant, att As Variant
+    Dim scaleDenom As Double, scMult As Double, attH As Double, r As Double, tickExt As Double
+    Dim bx As Double, by As Double
+
     gLayer = IIf(isPreview, CSA_LAYER_PREVIEW, gd.layerName)
     sLayer = IIf(isPreview, CSA_LAYER_PREVIEW, CSA_LAYER_SYMBOL)
-    scMult = IIf(gridLtScale > 0#, gridLtScale / 0.25, 1#)
+    scaleDenom = IIf(gridLtScale > 0#, gridLtScale * 100#, 25#)
+    scMult = scaleDenom / 25#
     If scMult < 0.5 Then scMult = 1#
+    attH = CSA_GRID_TEXT_PAPER_MM * scaleDenom
     r = 155# * scMult: tickExt = 32# * scMult
 
     If gd.isVertical Then
@@ -391,6 +413,30 @@ Private Sub DrawPlanGridEntity(ByVal space As Object, ByRef gd As CSAPlanGrid, _
         On Error GoTo 0
     End If
 
+    If hasKhBlock And Not isPreview Then
+        On Error Resume Next
+        Err.Clear
+        Set blkObj = space.InsertBlock(CSA_Point3D(bx, by, 0#), CSA_BLOCK_GRID_BUBBLE, _
+                                       gridLtScale, gridLtScale, gridLtScale, 0#)
+        If Err.Number = 0 And Not blkObj Is Nothing Then
+            If blkObj.HasAttributes Then
+                attrs = blkObj.GetAttributes
+                For Each att In attrs
+                    att.TextString = gd.label
+                    att.Height = attH
+                    att.Update
+                Next att
+            End If
+            ApplyByLayer blkObj, sLayer, isPreview, created
+            blkObj.Update
+            Err.Clear
+            On Error GoTo 0
+            Exit Sub
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End If
+
     Set circ = space.AddCircle(CSA_Point3D(bx, by, 0#), r)
     ApplyByLayer circ, sLayer, isPreview, created
     Set ln = space.AddLine(CSA_Point3D(bx - r - tickExt, by, 0#), CSA_Point3D(bx - r + 12# * scMult, by, 0#)): ApplyByLayer ln, sLayer, isPreview, created
@@ -398,17 +444,17 @@ Private Sub DrawPlanGridEntity(ByVal space As Object, ByRef gd As CSAPlanGrid, _
     Set ln = space.AddLine(CSA_Point3D(bx, by - r - tickExt, 0#), CSA_Point3D(bx, by - r + 12# * scMult, 0#)): ApplyByLayer ln, sLayer, isPreview, created
     Set ln = space.AddLine(CSA_Point3D(bx, by + r - 12# * scMult, 0#), CSA_Point3D(bx, by + r + tickExt, 0#)): ApplyByLayer ln, sLayer, isPreview, created
 
-    Set txt = space.AddText(gd.label, CSA_Point3D(bx, by, 0#), 110# * scMult)
+    Set txt = space.AddText(gd.label, CSA_Point3D(bx, by, 0#), attH)
     On Error Resume Next
     If Len(arialStyle) > 0 Then txt.StyleName = arialStyle
-    txt.Alignment = 10 ' acAlignmentMiddleCenter
+    txt.Alignment = 10
     txt.TextAlignmentPoint = CSA_Point3D(bx, by, 0#)
     Err.Clear
     On Error GoTo 0
     ApplyByLayer txt, sLayer, isPreview, created
     If Not isPreview Then
         On Error Resume Next
-        txt.color = 1 ' Red grid axis text
+        txt.color = 1
         Err.Clear
         On Error GoTo 0
     End If
@@ -433,6 +479,44 @@ Private Sub DrawRectEntity(ByVal space As Object, ByRef r As CSAPlanRect, _
         Err.Clear
         On Error GoTo 0
     End If
+    If Len(r.hatchPattern) > 0 And Not isPreview Then
+        TryCreatePlanHatch space, pl, r.hatchPattern, "ANSI31", r.hatchScale, _
+                           CSA_LAYER_HATCH, r.transparencyPct, created
+    End If
+End Sub
+
+Private Sub TryCreatePlanHatch(ByVal space As Object, ByVal boundEnt As Object, _
+                               ByVal prefPattern As String, ByVal fallbackPattern As String, _
+                               ByVal patScale As Double, ByVal layerName As String, _
+                               ByVal transparencyPct As Long, ByVal created As Collection)
+    Dim outerLoop(0 To 0) As Object, hatchObj As Object, attempt As Long, patName As String, useScale As Double
+    Set outerLoop(0) = boundEnt
+    useScale = IIf(patScale > 0.01, patScale, 125#)
+    For attempt = 0 To 1
+        patName = IIf(attempt = 0, prefPattern, fallbackPattern)
+        If Len(patName) = 0 Then Exit For
+        Set hatchObj = Nothing
+        On Error Resume Next
+        Err.Clear
+        Set hatchObj = space.AddHatch(0, patName, True)
+        If Err.Number = 0 And Not hatchObj Is Nothing Then
+            If UCase$(patName) <> "SOLID" Then hatchObj.PatternScale = useScale
+            hatchObj.AppendOuterLoop outerLoop
+            hatchObj.Evaluate
+            If Err.Number = 0 Then
+                ApplyByLayer hatchObj, layerName, False, created
+                If transparencyPct > 0 And transparencyPct <= 90 Then
+                    hatchObj.EntityTransparency = CStr(transparencyPct)
+                End If
+                Err.Clear
+                On Error GoTo 0
+                Exit Sub
+            End If
+            hatchObj.Delete
+        End If
+        Err.Clear
+        On Error GoTo 0
+    Next attempt
 End Sub
 
 Private Sub DrawLineEntity(ByVal space As Object, ByRef seg As CSAPlanLine, _
@@ -476,6 +560,67 @@ Private Sub DrawCircleEntity(ByVal space As Object, ByRef c As CSAPlanCircle, _
     End If
 End Sub
 
+Private Sub DrawArrowEntity(ByVal space As Object, ByRef ar As CSAPlanArrow, _
+                            ByVal layerName As String, ByVal isPreview As Boolean, _
+                            ByVal created As Collection)
+    ' Closed 20-deg apex triangle filled with SOLID hatch on 12-CSA-Ky hieu
+    Dim coords(0 To 5) As Double, pl As Object
+    coords(0) = ar.tipX: coords(1) = ar.tipY
+    coords(2) = ar.p1X: coords(3) = ar.p1Y
+    coords(4) = ar.p2X: coords(5) = ar.p2Y
+    Set pl = space.AddLightWeightPolyline(coords)
+    pl.Closed = True
+    ApplyByLayer pl, layerName, isPreview, created
+    If Not isPreview Then
+        TryCreatePlanHatch space, pl, "SOLID", "", 1#, layerName, 0, created
+    End If
+End Sub
+
+Private Sub DrawPlanLevelEntity(ByVal space As Object, ByRef lv As CSAPlanLevel, _
+                                ByVal layerName As String, ByVal isPreview As Boolean, _
+                                ByVal hasCaoDo As Boolean, ByVal arialStyle As String, _
+                                ByVal created As Collection)
+    ' Inserts native "Cao do" block at scale = (scaleDenom / 100) * 1.4 (0.35 @ 1/25)
+    Dim blkObj As Object, attrs As Variant, att As Variant
+    Dim ln As Object, txt As Object, scMult As Double
+    If hasCaoDo And Not isPreview Then
+        On Error Resume Next
+        Err.Clear
+        Set blkObj = space.InsertBlock(CSA_Point3D(lv.x, lv.y, 0#), "Cao do", _
+                                       lv.blkScale, lv.blkScale, lv.blkScale, 0#)
+        If Err.Number = 0 And Not blkObj Is Nothing Then
+            If blkObj.HasAttributes Then
+                attrs = blkObj.GetAttributes
+                For Each att In attrs
+                    att.TextString = lv.elevText
+                    att.Update
+                Next att
+            End If
+            ApplyByLayer blkObj, layerName, isPreview, created
+            blkObj.Update
+            Err.Clear
+            On Error GoTo 0
+            Exit Sub
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End If
+
+    ' Clean vector fallback if "Cao do" block is absent
+    scMult = IIf(lv.blkScale > 0#, lv.blkScale / 0.25, 1.4)
+    Set ln = space.AddLine(CSA_Point3D(lv.x, lv.y, 0#), CSA_Point3D(lv.x - 80# * scMult, lv.y + 95# * scMult, 0#)): ApplyByLayer ln, layerName, isPreview, created
+    Set ln = space.AddLine(CSA_Point3D(lv.x, lv.y, 0#), CSA_Point3D(lv.x + 80# * scMult, lv.y + 95# * scMult, 0#)): ApplyByLayer ln, layerName, isPreview, created
+    Set ln = space.AddLine(CSA_Point3D(lv.x - 80# * scMult, lv.y + 95# * scMult, 0#), CSA_Point3D(lv.x + 80# * scMult, lv.y + 95# * scMult, 0#)): ApplyByLayer ln, layerName, isPreview, created
+    Set txt = space.AddText(lv.elevText, CSA_Point3D(lv.x, lv.y + 135# * scMult, 0#), 95# * scMult)
+    On Error Resume Next
+    If Len(arialStyle) > 0 Then txt.StyleName = arialStyle
+    txt.Alignment = 10
+    txt.TextAlignmentPoint = CSA_Point3D(lv.x, lv.y + 135# * scMult, 0#)
+    Err.Clear
+    On Error GoTo 0
+    ApplyByLayer txt, layerName, isPreview, created
+End Sub
+
 Private Sub DrawTextEntity(ByVal space As Object, ByRef t As CSAPlanText, _
                            ByVal layerName As String, ByVal isPreview As Boolean, _
                            ByVal arialStyle As String, ByVal created As Collection)
@@ -485,7 +630,7 @@ Private Sub DrawTextEntity(ByVal space As Object, ByRef t As CSAPlanText, _
     On Error Resume Next
     If Len(arialStyle) > 0 Then ent.StyleName = arialStyle
     If t.centered Then
-        ent.Alignment = 10 ' acAlignmentMiddleCenter
+        ent.Alignment = 10
         ent.TextAlignmentPoint = pt
     End If
     If Abs(t.rotationRad) > 0.0001 Then ent.Rotation = t.rotationRad
@@ -508,7 +653,7 @@ Private Sub DrawPlanTitleMText(ByVal space As Object, ByRef m As CSAPlanModel, _
     mtxtStr = CSA_BuildTitleScaleMText(m.titleText, m.titleScaleText, m.scaleText)
     Set ent = space.AddMText(pt, 0#, mtxtStr)
     On Error Resume Next
-    ent.AttachmentPoint = 2 ' acAttachmentPointTopCenter
+    ent.AttachmentPoint = 2
     ent.InsertionPoint = pt
     ent.Height = m.titleHeight
     If Len(arialStyle) > 0 Then ent.StyleName = arialStyle
@@ -520,59 +665,105 @@ End Sub
 
 Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSym, _
                                 ByVal layerName As String, ByVal isPreview As Boolean, _
-                                ByVal hasMatCat As Boolean, ByVal arialStyle As String, _
-                                ByVal created As Collection)
-    Dim rotRad As Double, ux As Double, uy As Double, hookLen As Double
-    Dim ln As Object, scMult As Double
-    rotRad = LookDirToRot(sym.lookDir, ux, uy)
-    scMult = IIf(sym.blkScale > 0#, sym.blkScale / 0.25, 1#)
-    If scMult < 0.5 Then scMult = 1#
+                                ByVal hasMatCat As Boolean, ByVal centerLt As String, _
+                                ByVal arialStyle As String, ByVal created As Collection)
+    ' MATCATSAN1 is a complete dynamic section-cut block (circle head + vertical shaft + arrow tip):
+    ' - Vertical cut (2-flight): Rotation = 0 (shaft points straight UP +Y from bottom head to top arrow)
+    ' - Horizontal cut (1/3-flight): Rotation = -PI/2 (shaft points RIGHT +X from left head to right arrow)
+    ' - Scale = (scaleDenom / 100) * 1.4 (0.35 @ 1/25, 0.70 @ 1/50)
+    ' - Attributes: A = StairName (e.g. ST01), S-111 = SectionMark (e.g. 1-1)
+    Dim isVertCut As Boolean, cutLenWorld As Double, rotRad As Double, ux As Double, uy As Double
+    Dim blkObj As Object, props As Variant, p As Variant, propNameU As String
+    Dim lo As Variant, hi As Variant, actualSpan As Double, curVal As Double, shiftX As Double, shiftY As Double
+    Dim attrs As Variant, att As Variant, tagU As String, matchedAny As Boolean
+    Dim r As Double, scMult As Double, perpX As Double, perpY As Double, hookLen As Double
+    Dim ln As Object, circ As Object, tri(0 To 5) As Double, pl As Object, txt As Object
 
-    ' End 1: always MATCATSAN1 block (or vector fallback)
-    DrawSingleMatCatMarker space, sym.x, sym.y, sym.mark, sym.blkScale, rotRad, ux, uy, _
-                           layerName, isPreview, hasMatCat, arialStyle, created
-
-    ' End 2: second MATCATSAN1 block when bothEnds=True, else square directional hook
-    If sym.bothEnds Then
-        DrawSingleMatCatMarker space, sym.x2, sym.y2, sym.mark, sym.blkScale, rotRad, ux, uy, _
-                               layerName, isPreview, hasMatCat, arialStyle, created
+    cutLenWorld = Sqr((sym.x2 - sym.x) ^ 2 + (sym.y2 - sym.y) ^ 2)
+    isVertCut = (Abs(sym.y2 - sym.y) >= Abs(sym.x2 - sym.x))
+    If isVertCut Then
+        rotRad = 0#
+        ux = -1#: uy = 0#
     Else
-        hookLen = 110# * scMult
-        Set ln = space.AddLine(CSA_Point3D(sym.x2, sym.y2, 0#), _
-                               CSA_Point3D(sym.x2 + ux * hookLen, sym.y2 + uy * hookLen, 0#))
-        ApplyByLayer ln, layerName, isPreview, created
+        rotRad = -PI_HALF
+        ux = 0#: uy = 1#
     End If
-End Sub
-
-Private Sub DrawSingleMatCatMarker(ByVal space As Object, ByVal px As Double, ByVal py As Double, _
-                                   ByVal markText As String, ByVal blkScale As Double, _
-                                   ByVal rotRad As Double, ByVal ux As Double, ByVal uy As Double, _
-                                   ByVal layerName As String, ByVal isPreview As Boolean, _
-                                   ByVal hasMatCat As Boolean, ByVal arialStyle As String, _
-                                   ByVal created As Collection)
-    Dim blkObj As Object, attrs As Variant, att As Variant, matched As Boolean, tagU As String
-    Dim r As Double, scMult As Double, perpX As Double, perpY As Double
-    Dim circ As Object, tri(0 To 5) As Double, pl As Object, txt As Object
 
     If hasMatCat And Not isPreview Then
         On Error GoTo FallbackVector
-        Set blkObj = space.InsertBlock(CSA_Point3D(px, py, 0#), CSA_BLOCK_MATCAT, _
-                                       blkScale, blkScale, blkScale, rotRad)
+        Set blkObj = space.InsertBlock(CSA_Point3D(sym.x, sym.y, 0#), CSA_BLOCK_MATCAT, _
+                                       sym.blkScale, sym.blkScale, sym.blkScale, rotRad)
+        ' Stretch dynamic block shaft to match exact cutLenWorld (self-calibrated via GetBoundingBox)
+        On Error Resume Next
+        If blkObj.IsDynamicBlock Then
+            props = blkObj.GetDynamicBlockProperties
+            If IsArray(props) Then
+                For Each p In props
+                    If Not p.ReadOnly Then
+                        propNameU = UCase$(Trim$(CStr(p.PropertyName)))
+                        If InStr(1, propNameU, "ORIGIN") = 0 And InStr(1, propNameU, "VISIB") = 0 And _
+                           InStr(1, propNameU, "FLIP") = 0 And InStr(1, propNameU, "ANGLE") = 0 And _
+                           InStr(1, propNameU, "ROT") = 0 Then
+                            If VarType(p.Value) = vbDouble Or VarType(p.Value) = vbSingle Or _
+                               VarType(p.Value) = vbLong Or VarType(p.Value) = vbInteger Then
+                                If CDbl(p.Value) > 10# Or InStr(1, propNameU, "DIST") > 0 Or InStr(1, propNameU, "LEN") > 0 Then
+                                    curVal = cutLenWorld / IIf(sym.blkScale > 0.01, sym.blkScale, 0.35)
+                                    p.Value = curVal
+                                    blkObj.Update
+                                    Err.Clear
+                                    blkObj.GetBoundingBox lo, hi
+                                    If Err.Number = 0 And IsArray(lo) And IsArray(hi) Then
+                                        actualSpan = IIf(isVertCut, CDbl(hi(1)) - CDbl(lo(1)), CDbl(hi(0)) - CDbl(lo(0)))
+                                        If actualSpan > 50# And Abs(actualSpan - cutLenWorld) > 150# Then
+                                            p.Value = curVal * (cutLenWorld / actualSpan)
+                                            blkObj.Update
+                                        End If
+                                    End If
+                                    Exit For
+                                End If
+                            End If
+                        End If
+                    End If
+                Next p
+            End If
+        End If
+        ' Re-align block neatly onto (sym.x, sym.y) .. (sym.x2, sym.y2) so it never drifts away from stair
+        Err.Clear
+        blkObj.GetBoundingBox lo, hi
+        If Err.Number = 0 And IsArray(lo) And IsArray(hi) Then
+            If isVertCut Then
+                shiftX = sym.x - (CDbl(lo(0)) + CDbl(hi(0))) * 0.5
+                shiftY = sym.y - CDbl(lo(1))
+            Else
+                shiftX = sym.x - CDbl(lo(0))
+                shiftY = sym.y - (CDbl(lo(1)) + CDbl(hi(1))) * 0.5
+            End If
+            If Abs(shiftX) > 200# Or Abs(shiftY) > 200# Then
+                blkObj.Move CSA_Point3D(0#, 0#, 0#), CSA_Point3D(shiftX, shiftY, 0#)
+            End If
+        End If
+        Err.Clear
+        On Error GoTo FallbackVector
+
+        ' Populate exact attributes: A = StairName (ST01), S-111 = SectionMark (1-1)
         If blkObj.HasAttributes Then
             attrs = blkObj.GetAttributes
-            matched = False
+            matchedAny = False
             For Each att In attrs
                 tagU = UCase$(Trim$(CStr(att.TagString)))
-                If tagU = "SH" Or tagU = "MC" Or tagU = "TEN" Or tagU = "MARK" Or tagU = "A" Or tagU = "1" Then
-                    att.TextString = markText
+                If tagU = "A" Then
+                    att.TextString = sym.stairName
                     att.Update
-                    matched = True
-                    Exit For
+                    matchedAny = True
+                ElseIf tagU = "S-111" Or tagU = "S111" Or tagU = "SH" Or tagU = "MC" Or tagU = "TEN" Then
+                    att.TextString = sym.mark
+                    att.Update
+                    matchedAny = True
                 End If
             Next att
-            If Not matched And IsArray(attrs) Then
+            If Not matchedAny And IsArray(attrs) Then
                 If UBound(attrs) >= LBound(attrs) Then
-                    attrs(LBound(attrs)).TextString = markText
+                    attrs(LBound(attrs)).TextString = sym.mark
                     attrs(LBound(attrs)).Update
                 End If
             End If
@@ -589,37 +780,42 @@ FallbackVectorResume:
     If Not blkObj Is Nothing Then blkObj.Delete
     Err.Clear
     On Error GoTo 0
-    ' Clean MATCATSAN1 vector fallback (circle + directional triangle + centered mark)
-    scMult = IIf(blkScale > 0#, blkScale / 0.25, 1#)
+
+    ' Clean vector fallback (shaft line + bottom circle/triangle head + opposite square hook)
+    Set ln = space.AddLine(CSA_Point3D(sym.x, sym.y, 0#), CSA_Point3D(sym.x2, sym.y2, 0#))
+    ApplyByLayer ln, layerName, isPreview, created
+    If Len(centerLt) > 0 And StrComp(centerLt, "ByLayer", vbTextCompare) <> 0 Then
+        On Error Resume Next
+        ln.Linetype = centerLt
+        ln.LinetypeScale = sym.blkScale
+        Err.Clear
+        On Error GoTo 0
+    End If
+    scMult = IIf(sym.blkScale > 0#, sym.blkScale / 0.25, 1.4)
     If scMult < 0.5 Then scMult = 1#
-    r = 135# * scMult
+    r = 120# * scMult
     perpX = -uy: perpY = ux
-    Set circ = space.AddCircle(CSA_Point3D(px, py, 0#), r)
+    Set circ = space.AddCircle(CSA_Point3D(sym.x, sym.y, 0#), r)
     ApplyByLayer circ, layerName, isPreview, created
-    tri(0) = px + perpX * r: tri(1) = py + perpY * r
-    tri(2) = px + ux * (r * 1.65): tri(3) = py + uy * (r * 1.65)
-    tri(4) = px - perpX * r: tri(5) = py - perpY * r
+    tri(0) = sym.x + perpX * r: tri(1) = sym.y + perpY * r
+    tri(2) = sym.x + ux * (r * 1.65): tri(3) = sym.y + uy * (r * 1.65)
+    tri(4) = sym.x - perpX * r: tri(5) = sym.y - perpY * r
     Set pl = space.AddLightWeightPolyline(tri)
     pl.Closed = True
     ApplyByLayer pl, layerName, isPreview, created
-    Set txt = space.AddText(markText, CSA_Point3D(px, py, 0#), 115# * scMult)
+    Set txt = space.AddText(sym.mark, CSA_Point3D(sym.x, sym.y, 0#), 95# * scMult)
     On Error Resume Next
     If Len(arialStyle) > 0 Then txt.StyleName = arialStyle
     txt.Alignment = 10
-    txt.TextAlignmentPoint = CSA_Point3D(px, py, 0#)
+    txt.TextAlignmentPoint = CSA_Point3D(sym.x, sym.y, 0#)
     Err.Clear
     On Error GoTo 0
     ApplyByLayer txt, layerName, isPreview, created
+    hookLen = 110# * scMult
+    Set ln = space.AddLine(CSA_Point3D(sym.x2, sym.y2, 0#), _
+                           CSA_Point3D(sym.x2 + ux * hookLen, sym.y2 + uy * hookLen, 0#))
+    ApplyByLayer ln, layerName, isPreview, created
 End Sub
-
-Private Function LookDirToRot(ByVal lookDir As String, ByRef ux As Double, ByRef uy As Double) As Double
-    Select Case UCase$(Trim$(lookDir))
-        Case "L": ux = -1#: uy = 0#: LookDirToRot = PI_HALF
-        Case "R": ux = 1#: uy = 0#: LookDirToRot = -PI_HALF
-        Case "D": ux = 0#: uy = -1#: LookDirToRot = PI_VAL
-        Case Else: ux = 0#: uy = 1#: LookDirToRot = 0#
-    End Select
-End Function
 
 Private Sub DrawDimEntity(ByVal space As Object, ByRef d As CSAPlanDim, _
                           ByVal layerName As String, ByVal isPreview As Boolean, _
