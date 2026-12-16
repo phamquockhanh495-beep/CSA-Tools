@@ -689,6 +689,29 @@ class VbaApiCompatibilityTests(unittest.TestCase):
                     'Private Sub chkPlanRotate90_Click()'):
             self.assertIn(sym, ctrl)
 
+    def test_plan_matcat_grid_span_step1_dot_hatch_hidden_and_62_5_text(self):
+        pgeom = (VBA / 'modCSAStairPlanGeom.bas').read_text()
+        for sym in ('AddSectionCut m, cutX, y0 - 650#, cutX, yTop + 1320# + 240# * scMult',
+                    'AddSectionCut m, xSlabL - 1350# - 240# * scMult, cutY, xEnd + 750#, cutY',
+                    'AddCircle m, wX1, yL1, 45#, CSA_LAYER_SYMBOL, True',
+                    'AddCircle m, xStep0, wY, 45#, CSA_LAYER_SYMBOL, True',
+                    'AddCircle m, xF, y0 + wFlight * 0.5, 45#, CSA_LAYER_SYMBOL, True',
+                    'AddLine m, xF2L, yPos, xF2R, yPos, CSA_LAYER_HATCH, "DASHED", gridScale',
+                    'AddLine m, xPos, y0, xPos, y0 + wFlight, CSA_LAYER_HATCH, "DASHED", gridScale',
+                    '62.5 * scMult, FormatBeamLabel("DT1"',
+                    '62.5 * scMult, FormatBeamLabel("DT4"',
+                    '62.5 * scMult, CStr(i + 1)'):
+            self.assertIn(sym, pgeom)
+        # Ensure hidden dashed treads no longer draw on CSA_LAYER_PLAN
+        self.assertNotIn('CSA_LAYER_PLAN, "DASHED", gridScale', pgeom)
+        # Ensure no stale 90mm / 85mm beam or step text heights remain
+        self.assertNotIn('90# * scMult', pgeom)
+        self.assertNotIn('85# * scMult', pgeom)
+
+        pdraw = (VBA / 'modCSAStairPlanDraw.bas').read_text()
+        self.assertIn('targetDist = cutLenWorld', pdraw)
+        self.assertNotIn('targetDist = cutLenWorld / IIf(sym.blkScale', pdraw)
+
 
 if __name__ == '__main__':
     unittest.main()

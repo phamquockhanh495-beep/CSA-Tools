@@ -678,7 +678,7 @@ Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSy
     Dim dx As Double, dy As Double, isVertCut As Boolean, cutLenWorld As Double
     Dim cutAngleRad As Double, ux As Double, uy As Double, attH As Double
     Dim blkObj As Object, props As Variant, p As Variant, propNameU As String
-    Dim setDynAngle As Boolean, setDynDist As Boolean, targetDist As Double
+    Dim setDynAngle As Boolean, setDynDist As Boolean, targetDist As Double, actualSpan As Double
     Dim lo As Variant, hi As Variant, midX As Double, midY As Double, boxMidX As Double, boxMidY As Double
     Dim shiftX As Double, shiftY As Double
     Dim attrs As Variant, att As Variant, tagU As String, matchedAny As Boolean
@@ -717,7 +717,8 @@ Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSy
                             If Err.Number = 0 Then setDynAngle = True
                             Err.Clear
                         ElseIf propNameU = "DISTANCE" Or propNameU = "DISTANCE1" Then
-                            targetDist = cutLenWorld / IIf(sym.blkScale > 0.01, sym.blkScale, 0.35)
+                            ' Dynamic Distance on MATCATSAN1 is in model/world units (do NOT divide by blkScale!)
+                            targetDist = cutLenWorld
                             p.Value = targetDist
                             If Err.Number = 0 Then setDynDist = True
                             Err.Clear
@@ -731,6 +732,31 @@ Private Sub DrawCutSymbolEntity(ByVal space As Object, ByRef sym As CSAPlanCutSy
             Err.Clear
         End If
         blkObj.Update
+
+        ' Self-calibrate Distance only if a custom DWG defines Distance in unscaled local units
+        If setDynDist And blkObj.IsDynamicBlock Then
+            Err.Clear
+            blkObj.GetBoundingBox lo, hi
+            If Err.Number = 0 And IsArray(lo) And IsArray(hi) Then
+                actualSpan = IIf(isVertCut, CDbl(hi(1)) - CDbl(lo(1)), CDbl(hi(0)) - CDbl(lo(0)))
+                If actualSpan > 100# And Abs(actualSpan - cutLenWorld) > cutLenWorld * 0.35 Then
+                    props = blkObj.GetDynamicBlockProperties
+                    If IsArray(props) Then
+                        For Each p In props
+                            If Not p.ReadOnly Then
+                                propNameU = UCase$(Trim$(CStr(p.PropertyName)))
+                                If propNameU = "DISTANCE" Or propNameU = "DISTANCE1" Then
+                                    p.Value = targetDist * (cutLenWorld / actualSpan)
+                                    Err.Clear
+                                    Exit For
+                                End If
+                            End If
+                        Next p
+                    End If
+                    blkObj.Update
+                End If
+            End If
+        End If
 
         ' Safety guard: only shift if a custom DWG's block origin drifts > 350 mm off the cut midpoint
         Err.Clear

@@ -306,28 +306,28 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
     End If
 
     ' 3. Beams DT1..DT4 synchronized 1:1 with Section: DASHED 09-CSA-Beam + ANSI32 hatch (10x, 30% dimmed)
-    '    Labels moved ABOVE each beam rectangle so they never overlap the ANSI32 hatch.
+    '    Labels at 62.5 mm (@ 1/25 = 2.5 mm printed) placed clear of the ANSI32 hatch.
     bH = IIf(v.LowBeamDownstand > 0#, v.LowBeamDownstand, 400#)
     If v.LowOuterBeamW > 0.5 Then
         bW = v.LowOuterBeamW
         AddRect m, x0, y0, x0 + innerW, y0 + bW, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, x0 + innerW * 0.5, y0 + bW + lblOffY, 90# * scMult, FormatBeamLabel("DT1", bW, bH), CSA_LAYER_TEXT, True
+        AddText m, x0 + innerW * 0.5, y0 + bW + lblOffY, 62.5 * scMult, FormatBeamLabel("DT1", bW, bH), CSA_LAYER_TEXT, True
     End If
     If v.LowInnerBeamW > 0.5 Then
         bW = v.LowInnerBeamW
         AddRect m, x0, yL1 - bW, x0 + innerW, yL1, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xF2L + wFlight * 0.5, yL1 - bW - lblOffY, 90# * scMult, FormatBeamLabel("DT2", bW, bH), CSA_LAYER_TEXT, True
+        AddText m, xF2L + wFlight * 0.5, yL1 - bW - lblOffY, 62.5 * scMult, FormatBeamLabel("DT2", bW, bH), CSA_LAYER_TEXT, True
     End If
     bH = IIf(v.UpBeamDownstand > 0#, v.UpBeamDownstand, 400#)
     If v.UpInnerBeamW > 0.5 Then
         bW = v.UpInnerBeamW
         AddRect m, x0, yL2, x0 + innerW, yL2 + bW, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, x0 + innerW * 0.5, yL2 + bW + lblOffY, 90# * scMult, FormatBeamLabel("DT3", bW, bH), CSA_LAYER_TEXT, True
+        AddText m, x0 + innerW * 0.5, yL2 + bW + lblOffY, 62.5 * scMult, FormatBeamLabel("DT3", bW, bH), CSA_LAYER_TEXT, True
     End If
     If v.UpOuterBeamW > 0.5 Then
         bW = v.UpOuterBeamW
         AddRect m, x0, yTop - bW, x0 + innerW, yTop, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, x0 + innerW * 0.5, yTop + lblOffY, 90# * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True
+        AddText m, x0 + innerW * 0.5, yTop + lblOffY, 62.5 * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True
     End If
 
     ' 4. Stairwell outer outline & stairwell gap with opening X-cross on 05-CSA-Hatch
@@ -338,18 +338,17 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
         AddLine m, xF1R, yL2, xF2L, yL1, CSA_LAYER_HATCH
     End If
 
-    ' 5. Flight 1 treads (left, going UP +Y, all solid) + step numbers 1..n1
+    ' 5. Flight 1 treads (left, going UP +Y, all solid) + step numbers 1..n1 @ 62.5 mm (@ 1/25)
     For i = 0 To n1
         yPos = yL1 + CDbl(i) * tread
         AddLine m, xF1L, yPos, xF1R, yPos, CSA_LAYER_PLAN
         If i < n1 And ShouldLabelStep(i + 1, stepModeU) Then
-            AddText m, xF1L + 150#, yPos + tread * 0.5, 90# * scMult, CStr(i + 1), CSA_LAYER_TEXT, True
+            AddText m, xF1L + 150#, yPos + tread * 0.5, 62.5 * scMult, CStr(i + 1), CSA_LAYER_TEXT, True
         End If
     Next i
 
     ' 6. Flight 2 treads (right, rising from mid-landing to upper floor) with double-breakline gap trim.
-    '    When PlanShowHiddenSteps = True, always draw the dashed upper-flight treads below the breakline
-    '    spanning full flight run (Max(n2, n1)) so the upper flight continuation is clearly visible.
+    '    When PlanShowHiddenSteps = True, draw dashed upper-flight treads on 05-CSA-Hatch below breakline.
     If n2 >= 1 And n2 <= 4 Then
         cutMid = CDbl(n2) + 0.15
     Else
@@ -386,26 +385,26 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
             End If
         End If
 
-        ' Hidden dashed segment (strictly BELOW lower breakline yHid -> upper flight to next floor)
+        ' Hidden dashed segment on 05-CSA-Hatch (strictly BELOW lower breakline yHid -> upper flight)
         If showHidden Then
             If yPos <= yHidL + 0.5 Then
-                AddLine m, xF2L, yPos, xF2R, yPos, CSA_LAYER_PLAN, "DASHED", gridScale
+                AddLine m, xF2L, yPos, xF2R, yPos, CSA_LAYER_HATCH, "DASHED", gridScale
             ElseIf yPos < yHidR - 0.5 Then
                 xHidSplit = xF2L + ((yPos - yHidL) / (yHidR - yHidL)) * cutDx
                 If xHidSplit < xF2R - 4# Then
-                    AddLine m, xHidSplit, yPos, xF2R, yPos, CSA_LAYER_PLAN, "DASHED", gridScale
+                    AddLine m, xHidSplit, yPos, xF2R, yPos, CSA_LAYER_HATCH, "DASHED", gridScale
                 End If
             End If
         End If
 
-        ' Step number on Flight 2
+        ' Step number on Flight 2 @ 62.5 mm (@ 1/25)
         If i < n2Loop Then
             stepNo = n1 + i + 1
             yMid = yPos - tread * 0.5
             If yMid >= yL1 Then
                 isAbove = (yMid < cutYL + (150# / wFlight) * cutDy)
                 If ((Not isAbove And i < n2) Or showHidden) And ShouldLabelStep(stepNo, stepModeU) Then
-                    AddText m, xF2L + 150#, yMid, 90# * scMult, CStr(stepNo), CSA_LAYER_TEXT, True
+                    AddText m, xF2L + 150#, yMid, 62.5 * scMult, CStr(stepNo), CSA_LAYER_TEXT, True
                 End If
             End If
         End If
@@ -414,14 +413,14 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
     ' Angled double breakline with central zig-zag on Flight 2 (22-CSA-NC)
     AddAngledBreakline m, xF2L, cutYL, xF2R, cutYR, CSA_LAYER_CUT
 
-    ' 7. Walking path arrow: stops STRICTLY BEFORE the breakline (visible steps only) + filled 20-deg arrowhead
+    ' 7. Walking path arrow: start dot sits directly on Step 1 edge (yL1), stops before breakline + 20-deg arrow
     wX1 = xF1L + wFlight * 0.5
     wX2 = xF2L + wFlight * 0.5
     wYLand = yL2 + l3 * 0.56
     wYEnd = yVisL + ((wX2 - xF2L) / cutDx) * (yVisR - yVisL)
     If wYEnd > yL2 - 80# Then wYEnd = yL2 - 80#
-    AddCircle m, wX1, yL1 + tread * 0.5, 45#, CSA_LAYER_SYMBOL, True
-    AddLine m, wX1, yL1 + tread * 0.5, wX1, wYLand, CSA_LAYER_SYMBOL
+    AddCircle m, wX1, yL1, 45#, CSA_LAYER_SYMBOL, True
+    AddLine m, wX1, yL1, wX1, wYLand, CSA_LAYER_SYMBOL
     AddLine m, wX1, wYLand, wX2, wYLand, CSA_LAYER_SYMBOL
     AddLine m, wX2, wYLand, wX2, wYEnd, CSA_LAYER_SYMBOL
     AddFilledArrowHead m, wX2, wYEnd, -PI_HALF, 155#
@@ -430,15 +429,15 @@ Private Sub BuildTwoFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanModel
     AddPlanLevel m, x0 + innerW * 0.5, y0 + l1 * 0.48, CSA_FormatElevation(v.BottomElevation), symScale
     AddPlanLevel m, x0 + innerW * 0.5, yL2 + l3 * 0.5, CSA_FormatElevation(v.TopElevation), symScale
 
-    ' 9. Single dynamic MATCATSAN1 section cut (vertical along Flight 1, scale = 1.4x, att A = StairName, S-111 = Mark)
+    ' 9. Single dynamic MATCATSAN1 section cut aligned to grid line span + KH bubble extent
     cutX = xF1L + wFlight * 0.65
-    AddSectionCut m, cutX, y0 - 380#, cutX, yTop + 380#, stCode, mark, "L", symScale
+    AddSectionCut m, cutX, y0 - 650#, cutX, yTop + 1320# + 240# * scMult, stCode, mark, "L", symScale
 
     ' 10. Auto-tied Plan Dimensions (04-CSA-Dim) with shortened top dim legs clear of DT4 beam text
     If v.DrawDimensions Then
         xDim1 = x0 - wallL - 500#
         xDim2 = x0 - wallL - 950#
-        yDimOrigin = IIf(v.UpOuterBeamW > 0.5, yTop + lblOffY + 135# * scMult, yTop)
+        yDimOrigin = IIf(v.UpOuterBeamW > 0.5, yTop + lblOffY + 110# * scMult, yTop)
         yDim1 = yTop + 560#
         yDim2 = yTop + 980#
         stepOv = "<>\X" & CSA_FormatMTextNum(tread) & " x " & CStr(n1) & " " & CSA_Tr("CAD_STEPS_UNIT")
@@ -566,23 +565,23 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
     AddLine m, xSlabL, midY + 65#, xSlabL, y0 + wFlight + 70#, CSA_LAYER_CUT
 
     ' 4. Beams DT2, DT3, DT4: DASHED 09-CSA-Beam + ANSI32 hatch (10x, 30% dimmed)
-    '    Labels rotated 90 deg (PI_HALF) parallel alongside each vertical beam, clear of hatch.
+    '    Labels @ 62.5 mm (@ 1/25) rotated 90 deg (PI_HALF) parallel alongside each vertical beam.
     bH = IIf(v.LowBeamDownstand > 0#, v.LowBeamDownstand, 400#)
     If v.LowInnerBeamW > 0.5 Then
         bW = v.LowInnerBeamW
         AddRect m, xStep0 - bW, y0, xStep0, y0 + wFlight, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xStep0 - bW - 85# * scMult, y0 + wFlight * 0.5, 90# * scMult, FormatBeamLabel("DT2", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
+        AddText m, xStep0 - bW - 75# * scMult, y0 + wFlight * 0.5, 62.5 * scMult, FormatBeamLabel("DT2", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
     bH = IIf(v.UpBeamDownstand > 0#, v.UpBeamDownstand, 400#)
     If v.UpInnerBeamW > 0.5 Then
         bW = v.UpInnerBeamW
         AddRect m, xLand0, y0, xLand0 + bW, y0 + wFlight, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xLand0 + bW + 85# * scMult, y0 + wFlight * 0.5, 90# * scMult, FormatBeamLabel("DT3", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
+        AddText m, xLand0 + bW + 75# * scMult, y0 + wFlight * 0.5, 62.5 * scMult, FormatBeamLabel("DT3", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
     If v.UpOuterBeamW > 0.5 Then
         bW = v.UpOuterBeamW
         AddRect m, xEnd - bW, y0, xEnd, y0 + wFlight, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xEnd + 95# * scMult, y0 + wFlight * 0.5, 90# * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
+        AddText m, xEnd + 80# * scMult, y0 + wFlight * 0.5, 62.5 * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
 
     ' 5. Flight & upper landing outline + treads with EXACT double-breakline gap trim
@@ -609,14 +608,14 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
                 AddLine m, xPos, yVisSplit, xPos, y0 + wFlight, CSA_LAYER_PLAN
             End If
         End If
-        ' Hidden dashed segment (strictly RIGHT of xHid)
+        ' Hidden dashed segment on 05-CSA-Hatch (strictly RIGHT of xHid)
         If showHidden Then
             If xPos >= xHidT - 0.5 Then
-                AddLine m, xPos, y0, xPos, y0 + wFlight, CSA_LAYER_PLAN, "DASHED", gridScale
+                AddLine m, xPos, y0, xPos, y0 + wFlight, CSA_LAYER_HATCH, "DASHED", gridScale
             ElseIf xPos > xHidB + 0.5 Then
                 yHidSplit = y0 + ((xPos - xHidB) / (xHidT - xHidB)) * wFlight
                 If yHidSplit > y0 + 4# Then
-                    AddLine m, xPos, y0, xPos, yHidSplit, CSA_LAYER_PLAN, "DASHED", gridScale
+                    AddLine m, xPos, y0, xPos, yHidSplit, CSA_LAYER_HATCH, "DASHED", gridScale
                 End If
             End If
         End If
@@ -625,17 +624,17 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
             xMid = xPos + tread * 0.5
             isAbove = (xMid > cutXB + ((wFlight - 150#) / wFlight) * cutDx)
             If Not isAbove Or showHidden Then
-                AddText m, xMid, y0 + wFlight - 150#, 90# * scMult, CStr(i + 1), CSA_LAYER_TEXT, True
+                AddText m, xMid, y0 + wFlight - 150#, 62.5 * scMult, CStr(i + 1), CSA_LAYER_TEXT, True
             End If
         End If
     Next i
     AddAngledBreakline m, cutXB, y0, cutXT, y0 + wFlight, CSA_LAYER_CUT
 
-    ' 6. Walking path arrow stops strictly before breakline + filled 20-deg arrowhead
+    ' 6. Walking path arrow: start dot sits directly on Step 1 edge (xStep0), stops before breakline + 20-deg arrow
     wY = y0 + wFlight * 0.5
     wXEnd = xVisB + 0.5 * (xVisT - xVisB)
-    AddCircle m, xStep0 + tread * 0.5, wY, 45#, CSA_LAYER_SYMBOL, True
-    AddLine m, xStep0 + tread * 0.5, wY, wXEnd, wY, CSA_LAYER_SYMBOL
+    AddCircle m, xStep0, wY, 45#, CSA_LAYER_SYMBOL, True
+    AddLine m, xStep0, wY, wXEnd, wY, CSA_LAYER_SYMBOL
     AddFilledArrowHead m, wXEnd, wY, 0#, 155#
 
     ' 7. Native Cao do elevation blocks (1.4x section scale) at exact Section elevations
@@ -644,9 +643,9 @@ Private Sub BuildSingleFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMo
         AddPlanLevel m, xLand0 + l3 * 0.58, y0 + wFlight * 0.5, CSA_FormatElevation(v.TopElevation), symScale
     End If
 
-    ' 8. Single dynamic MATCATSAN1 section cut (horizontal along flight, scale = 1.4x)
+    ' 8. Single dynamic MATCATSAN1 section cut aligned to grid line span + KH bubble extent
     cutY = y0 + wFlight * 0.34
-    AddSectionCut m, xSlabL - 320#, cutY, xEnd + 360#, cutY, stCode, mark, "U", symScale
+    AddSectionCut m, xSlabL - 1350# - 240# * scMult, cutY, xEnd + 750#, cutY, stCode, mark, "U", symScale
 
     ' 9. Dimensions tied to CAD grids
     If v.DrawDimensions Then
@@ -757,13 +756,13 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
     If v.LowOuterBeamW > 0.5 Then
         bW = v.LowOuterBeamW
         AddRect m, xU, y0, xU + bW, yTop, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xU - 85# * scMult, y0 + totalH * 0.5, 90# * scMult, FormatBeamLabel("DT1", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
+        AddText m, xU - 75# * scMult, y0 + totalH * 0.5, 62.5 * scMult, FormatBeamLabel("DT1", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
     bH = IIf(v.UpBeamDownstand > 0#, v.UpBeamDownstand, 400#)
     If v.UpOuterBeamW > 0.5 Then
         bW = v.UpOuterBeamW
         AddRect m, xR - bW, y0, xR, yTop, CSA_LAYER_BEAM, False, "DASHED", "ANSI32", beamHatchSc, 30
-        AddText m, xR + 95# * scMult, y0 + totalH * 0.5, 90# * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
+        AddText m, xR + 80# * scMult, y0 + totalH * 0.5, 62.5 * scMult, FormatBeamLabel("DT4", bW, bH), CSA_LAYER_TEXT, True, PI_HALF
     End If
 
     If uLand > 0# Then AddRect m, xU, y0, xF, yTop, CSA_LAYER_PLAN, False, ""
@@ -774,7 +773,7 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
     Next i
     For i = 0 To n1 - 1
         If ShouldLabelStep(i + 1, stepModeU) Then
-            AddText m, xF + (CDbl(i) + 0.5) * tread, yF2Bot - 150#, 85# * scMult, CStr(i + 1), CSA_LAYER_TEXT, True
+            AddText m, xF + (CDbl(i) + 0.5) * tread, yF2Bot - 150#, 62.5 * scMult, CStr(i + 1), CSA_LAYER_TEXT, True
         End If
     Next i
 
@@ -785,12 +784,12 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
         If posY < yF2Bot + gap * 0.45 Then
             AddLine m, xL, posY, xR, posY, CSA_LAYER_PLAN
         ElseIf posY > yF2Bot + gap * 0.58 And v.PlanShowHiddenSteps Then
-            AddLine m, xL, posY, xR, posY, CSA_LAYER_PLAN, "DASHED", gridScale
+            AddLine m, xL, posY, xR, posY, CSA_LAYER_HATCH, "DASHED", gridScale
         End If
     Next i
     For i = 0 To n2 - 1
         If ShouldLabelStep(n1 + i + 1, stepModeU) Then
-            AddText m, xL + 150#, yF2Bot + (CDbl(i) + 0.5) * tread, 85# * scMult, CStr(n1 + i + 1), CSA_LAYER_TEXT, True
+            AddText m, xL + 150#, yF2Bot + (CDbl(i) + 0.5) * tread, 62.5 * scMult, CStr(n1 + i + 1), CSA_LAYER_TEXT, True
         End If
     Next i
     AddRect m, xL, yF2Bot + gap, xR, yTop, CSA_LAYER_PLAN, False, ""
@@ -799,12 +798,12 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
     For i = 1 To n3 - 1
         posX = xL - CDbl(i) * tread
         If posX > xF And v.PlanShowHiddenSteps Then
-            AddLine m, posX, yF2Bot + gap, posX, yTop, CSA_LAYER_PLAN, "DASHED", gridScale
+            AddLine m, posX, yF2Bot + gap, posX, yTop, CSA_LAYER_HATCH, "DASHED", gridScale
         End If
     Next i
     For i = 0 To n3 - 1
         If v.PlanShowHiddenSteps And ShouldLabelStep(n1 + n2 + i + 1, stepModeU) Then
-            AddText m, xL - (CDbl(i) + 0.5) * tread, yF2Bot + gap + 150#, 85# * scMult, CStr(n1 + n2 + i + 1), CSA_LAYER_TEXT, True
+            AddText m, xL - (CDbl(i) + 0.5) * tread, yF2Bot + gap + 150#, 62.5 * scMult, CStr(n1 + n2 + i + 1), CSA_LAYER_TEXT, True
         End If
     Next i
 
@@ -813,9 +812,9 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
     AddLine m, xF, yF2Bot + gap, xL, yF2Bot, CSA_LAYER_HATCH
     AddAngledBreakline m, xL, yF2Bot + gap * 0.45, xR, yF2Bot + gap * 0.55, CSA_LAYER_CUT
 
-    ' Walking path stops right before breakline on Flight 2 + filled 20-deg arrowhead
-    AddCircle m, xF + tread * 0.5, y0 + wFlight * 0.5, 45#, CSA_LAYER_SYMBOL, True
-    AddLine m, xF + tread * 0.5, y0 + wFlight * 0.5, xL + landW * 0.5, y0 + wFlight * 0.5, CSA_LAYER_SYMBOL
+    ' Walking path: start dot directly on Step 1 edge (xF), stops before breakline + filled 20-deg arrowhead
+    AddCircle m, xF, y0 + wFlight * 0.5, 45#, CSA_LAYER_SYMBOL, True
+    AddLine m, xF, y0 + wFlight * 0.5, xL + landW * 0.5, y0 + wFlight * 0.5, CSA_LAYER_SYMBOL
     AddLine m, xL + landW * 0.5, y0 + wFlight * 0.5, xL + landW * 0.5, yF2Bot + gap * 0.45, CSA_LAYER_SYMBOL
     AddFilledArrowHead m, xL + landW * 0.5, yF2Bot + gap * 0.45, PI_HALF, 155#
 
@@ -824,7 +823,7 @@ Private Sub BuildThreeFlightPlan(ByRef v As CSAStairInput, ByRef m As CSAPlanMod
     AddPlanLevel m, xL + landW * 0.5, y0 + wFlight * 0.5, CSA_FormatElevation(v.TopElevation), symScale
 
     cutY = y0 + wFlight * 0.5
-    AddSectionCut m, xU - 360#, cutY, xR + 360#, cutY, stCode, mark, "U", symScale
+    AddSectionCut m, xU - 1450# - 240# * scMult, cutY, xR + 750#, cutY, stCode, mark, "U", symScale
 
     If v.DrawDimensions Then
         stepOv = "<>\X" & CSA_FormatMTextNum(tread) & " x " & CStr(n1) & " " & CSA_Tr("CAD_STEPS_UNIT")
